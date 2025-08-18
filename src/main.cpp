@@ -11,6 +11,7 @@
 StateMachine machine = StateMachine();
 extern bool launchPressed;
 extern bool encoderChanged;
+extern bool purgeRequested;
 extern int currentPage;
 
 #define DELAY_FIRST_DROP_MS "FIRST_DR_MS"
@@ -190,6 +191,7 @@ int selectedField = 1;
 
 bool launchPressed = false;
 bool encoderChanged = false;
+bool purgeRequested = false;
 int currentPage = 0;
 
 int cameraPulseWidth = 25;
@@ -515,6 +517,13 @@ void WaitStateMethod()
     Serial.println("WaitStateMethod");
   }
 }
+void PurgeStateMethod()
+{
+  if (machine.executeOnce)
+  {
+    Serial.println("PurgeStateMethod");
+  }
+}
 
 bool transitionConfigureToReady()
 {
@@ -593,6 +602,18 @@ bool transitionWaitToReady()
   return false;
 }
 
+bool transitionPurgeToConfigure()
+{
+  
+  if (purgeRequested)
+  {
+    purgeRequested = false;
+    
+    return true;
+  }
+  return false;
+}
+
 void defineStateMachine()
 {
   State *InitialState = machine.addState([]()
@@ -607,9 +628,11 @@ void defineStateMachine()
   State *ReadyState = machine.addState(&ReadyStateMethod);
   State *LaunchState = machine.addState(&LaunchStateMethod);
   State *WaitState = machine.addState(&WaitStateMethod);
+  State *PurgeState = machine.addState(&PurgeStateMethod);
 
   InitialState->addTransition(&transitionInitialToConfigure, ConfigureState);
   ConfigureState->addTransition(&transitionConfigureToReady, ReadyState);
+  ConfigureState->addTransition(&transitionPurgeToConfigure, PurgeState );
   ReadyState->addTransition(&transitionReadyToConfigure, ConfigureState);
   ReadyState->addTransition(&transitionReadyToLaunch, LaunchState);
   LaunchState->addTransition(&transitionLaunchToWait, WaitState);
