@@ -167,10 +167,8 @@ void initMainPage();
 
 //-------------------------------------------------- END NEXTION REGION -----------------------------
 
-
 #define FPSerial Serial1
 DFRobotDFPlayerMini myDFPlayer;
-
 
 //-------------------------------------------------- BUSINESS REGION -----------------------------
 Preferences preferences;
@@ -194,7 +192,7 @@ bool encoderChanged = false;
 bool purgeRequested = false;
 int currentPage = 0;
 
-int cameraPulseWidth = 25;
+int cameraPulseWidth = 2500;
 int flashPulseWidth = 10;
 
 unsigned long startTime;
@@ -238,31 +236,30 @@ void setup()
   delay(1000);
   configureGPIO();
 
-
   FPSerial.begin(9600, SERIAL_8N1, /*rx =*/GPIO_NUM_23, /*tx =*/GPIO_NUM_22);
-Serial.println();
+  Serial.println();
   Serial.println(F("DFRobot DFPlayer Mini Demo"));
   Serial.println(F("Initializing DFPlayer ... (May take 3~5 seconds)"));
-  
-  if (!myDFPlayer.begin(FPSerial, /*isACK = */true, /*doReset = */true)) {  //Use serial to communicate with mp3.
+
+  if (!myDFPlayer.begin(FPSerial, /*isACK = */ true, /*doReset = */ true))
+  { // Use serial to communicate with mp3.
     Serial.println(F("Unable to begin:"));
     Serial.println(F("1.Please recheck the connection!"));
     Serial.println(F("2.Please insert the SD card!"));
-    while(true){
+    while (true)
+    {
       delay(0); // Code to compatible with ESP8266 watch dog.
     }
   }
   Serial.println(F("DFPlayer Mini online."));
-  
-  myDFPlayer.volume(20);  //Set volume value. From 0 to 30
-  myDFPlayer.play(1); 
 
-
+  myDFPlayer.volume(10); // Set volume value. From 0 to 30
+  myDFPlayer.play(1);
 
   loadSettings();
 
   nexInit();
-  sendCommand("thsp=180");
+  sendCommand("thsp=600");
   sendCommand("thup=1");
 
   encoderSetup();
@@ -441,6 +438,7 @@ void rotate(ESPRotary &r)
   }
   else
   {
+    Serial.println("Encoder changed");
     encoderChanged = true;
   }
 }
@@ -483,12 +481,20 @@ void fieldPressed(void *ptr)
 
 //-------------------------------------
 
+void goToPurge()
+{
+  purgeRequested = true;
+  sendCommand("page 3");
+}
+
 void ConfigureStateMethod()
 {
   if (machine.executeOnce)
   {
     Serial.println("ConfigureStateMethod");
     startTime = millis();
+    lauchButton.attachClick(buttonClick);
+    lauchButton.attachLongPressStop(goToPurge);
   }
 }
 
@@ -517,11 +523,41 @@ void WaitStateMethod()
     Serial.println("WaitStateMethod");
   }
 }
+
+void PurgeLongPressReleased()
+{
+  // do nothing
+}
+
+void PurgePressed()
+{
+  Serial.println("purging");
+  gpio_set_level(VALVE_OUTPUT, 1);
+}
+
+void PurgeReleased()
+{
+  gpio_set_level(VALVE_OUTPUT, 0);
+  Serial.println("StopPurging");
+}
+
+void DropOnceOnPurge()
+{
+  gpio_set_level(VALVE_OUTPUT, 1);
+  vTaskDelay(dropSize / portTICK_PERIOD_MS);
+  gpio_set_level(VALVE_OUTPUT, 0);
+}
+
 void PurgeStateMethod()
 {
   if (machine.executeOnce)
   {
+    purgeRequested = false;
+    currentPage = 2;
     Serial.println("PurgeStateMethod");
+    lauchButton.attachLongPressStop(PurgeReleased);
+    lauchButton.attachLongPressStart(PurgePressed);
+    lauchButton.attachClick(DropOnceOnPurge);
   }
 }
 
@@ -604,11 +640,26 @@ bool transitionWaitToReady()
 
 bool transitionPurgeToConfigure()
 {
-  
+  if (encoderChanged)
+  {
+    Serial.println("Quitting purge...");
+    purgeRequested = false;
+    encoderChanged = false;
+    sendCommand("page 1");
+    initConfigurePage();
+    currentPage = 1;
+    return true;
+  }
+  return false;
+}
+
+bool transitionConfigureToPurge()
+{
   if (purgeRequested)
   {
+    Serial.println("Transition configure to purge");
     purgeRequested = false;
-    
+    encoderChanged = false;
     return true;
   }
   return false;
@@ -632,7 +683,8 @@ void defineStateMachine()
 
   InitialState->addTransition(&transitionInitialToConfigure, ConfigureState);
   ConfigureState->addTransition(&transitionConfigureToReady, ReadyState);
-  ConfigureState->addTransition(&transitionPurgeToConfigure, PurgeState );
+  ConfigureState->addTransition(&transitionConfigureToPurge, PurgeState);
+  PurgeState->addTransition(&transitionPurgeToConfigure, ConfigureState);
   ReadyState->addTransition(&transitionReadyToConfigure, ConfigureState);
   ReadyState->addTransition(&transitionReadyToLaunch, LaunchState);
   LaunchState->addTransition(&transitionLaunchToWait, WaitState);
@@ -683,17 +735,21 @@ static void process_countdown_queue(void *pvParameters)
       vTaskDelay(1000 / portTICK_PERIOD_MS);
 
       countDownValue--;
-      myDFPlayer.play(countDownValue+1); 
+      myDFPlayer.play(countDownValue + 1);
       runningCountDownField.setValue(countDownValue);
       ESP_LOGI("TAG", "current: %lu vs expected:  %u ", dropper.currentCountDownValue, dropper.cameraCountDownTrigger);
+      Serial.print("Current count down value:");
+      Serial.println(countDownValue);
       if (countDownValue == 1)
       {
+        Serial.println("Camera fire");
         xTaskNotify(task_camera_fire, 0, eSetValueWithOverwrite);
       }
     }
 
     if (countDownValue == 0)
     {
+      ESP_LOGI("TAG", "Drop release");
       xTaskNotify(task_drop_release, 0, eSetValueWithOverwrite);
     }
   }
@@ -704,11 +760,12 @@ static void process_camera_fire_queue(void *pvParameters)
   for (;;)
   {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    ESP_LOGI("TAG", "Trigger camera");
+    Serial.println("Trigger camera");
     gpio_set_level(CAMERA_OUTPUT, 1);
+    Serial.println(cameraPulseWidth);
     vTaskDelay(cameraPulseWidth / portTICK_PERIOD_MS);
     gpio_set_level(CAMERA_OUTPUT, 0);
-    ESP_LOGI("TAG", "Release trigger camera");
+    Serial.println("Release trigger camera");
   }
 }
 
@@ -741,7 +798,7 @@ static void process_release_drop_queue(void *pvParameters)
     ESP_LOGI("TAG", "One drop released!");
 
     gpio_set_level(VALVE_OUTPUT, 1);
-    vTaskDelay(delayFirstDrop / portTICK_PERIOD_MS);
+    vTaskDelay(dropSize / portTICK_PERIOD_MS);
     gpio_set_level(VALVE_OUTPUT, 0);
 
     // Trigger the flash
