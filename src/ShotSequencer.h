@@ -16,6 +16,8 @@
 //   the flash fires flashDelay after the end of the FIRST drop.
 namespace shot
 {
+  constexpr uint32_t MAX_DROPS = 30;
+
   struct Settings
   {
     uint32_t dropSizeMs;   // valve opening time of each drop

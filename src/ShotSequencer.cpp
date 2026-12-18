@@ -10,7 +10,6 @@ namespace shot
   {
     constexpr const char *TAG = "shot";
 
-    constexpr uint32_t MAX_DROPS = 30;
     constexpr size_t MAX_EVENTS = 2 * MAX_DROPS + 2;
 
     // Wake up this long before an event, then busy-wait to the exact time.

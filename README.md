@@ -1,0 +1,121 @@
+# drop_II
+
+Contrôleur pour la photographie de gouttes d'eau (collisions de gouttes), à base d'ESP32.
+
+Un décompte vocal laisse le temps de se mettre en place, l'appareil photo s'ouvre en pose longue
+1 s avant la première goutte, l'électrovanne lâche une ou plusieurs gouttes, puis le flash fige la
+scène après un délai réglable. La séquence vanne/flash est jouée à la microseconde près.
+
+## Matériel
+
+- ESP32 DOIT DevKit V1
+- Écran tactile Nextion (projet HMI : voir plus bas)
+- Encodeur rotatif sur module (avec pull-ups) et bouton de lancement
+- DFPlayer Mini + carte SD pour le décompte vocal (facultatif : l'appareil fonctionne sans)
+- Électrovanne, flash et appareil photo pilotés par trois sorties de l'ESP32
+
+Pour une alimentation par gravité (réservoir en hauteur), l'électrovanne doit être **à action
+directe** (pression minimale 0 bar) : une vanne pilotée ne se ferme pas bien sans pression et fuit.
+
+## Câblage
+
+| Fonction                  | GPIO | Remarque                                                            |
+|---------------------------|------|---------------------------------------------------------------------|
+| Électrovanne              | 5    | sortie, active à l'état haut                                        |
+| Flash                     | 18   | sortie, impulsion de 10 ms                                          |
+| Appareil photo            | 19   | sortie, impulsion de 2,5 s (pose longue)                            |
+| Encodeur CLK (A)          | 32   |                                                                     |
+| Encodeur DT (B)           | 35   | entrée seule, **sans pull-up interne** : pull-up externe nécessaire |
+| Bouton de l'encodeur      | 34   | câblé, non utilisé                                                  |
+| Bouton de lancement       | 33   | pull-up interne, actif à l'état bas                                 |
+| DFPlayer (RX de l'ESP32)  | 23   | Serial1, 9600 bauds                                                 |
+| DFPlayer (TX de l'ESP32)  | 22   |                                                                     |
+| Nextion (RX de l'ESP32)   | 16   | Serial2, 9600 bauds (broches par défaut)                            |
+| Nextion (TX de l'ESP32)   | 17   |                                                                     |
+
+Au démarrage, le message `gpio_pullup_en(...): GPIO number error (input-only pad has no internal PU)`
+vient de la bibliothèque d'encodeur qui demande un pull-up sur GPIO35 : il est sans conséquence si
+le module d'encodeur fournit le sien.
+
+## Utilisation
+
+1. Au démarrage, la page de configuration s'affiche après 3 s.
+2. Toucher un champ pour le sélectionner, tourner l'encodeur pour le régler. Tourner vite fait
+   avancer les réglages en millisecondes de 5 par cran.
+3. Appuyer sur le bouton de lancement : les réglages sont enregistrés et la page de décompte
+   s'affiche. Tourner l'encodeur revient à la configuration.
+4. Appuyer à nouveau : le décompte démarre, puis la séquence de tir. L'appareil revient prêt pour
+   un nouveau tir 5 s après la fin du décompte.
+
+**Purge** : un appui long sur le bouton de lancement depuis la configuration ouvre la page de purge.
+Là, un appui long ouvre la vanne tant qu'il est maintenu, un appui court lâche une goutte. Tourner
+l'encodeur revient à la configuration.
+
+### Réglages
+
+| Réglage              | Unité | Minimum | Rôle                                                       |
+|----------------------|-------|---------|------------------------------------------------------------|
+| Délai (`delay_ms`)   | ms    | 0       | de la **fin** de la première goutte jusqu'au flash         |
+| Taille (`drop_size`) | ms    | 20      | durée d'ouverture de la vanne pour chaque goutte           |
+| Intervalle           | ms    | 1       | vanne fermée entre deux gouttes                            |
+| Nombre de gouttes    |       | 1       | 30 au maximum                                              |
+| Décompte             | s     | 0       | l'appareil s'ouvre 1 s avant la première goutte            |
+
+Les réglages sont conservés en mémoire non volatile (espace `drop` des Preferences).
+
+Chronologie d'un tir, à partir de la fin du décompte : la goutte *i* (en comptant depuis 0) s'ouvre
+à *i* × (taille + intervalle) et reste ouverte pendant « taille » ; le flash part à taille + délai.
+
+### Sons du décompte
+
+Le DFPlayer joue la piste 1 au démarrage, puis la piste *n* + 1 quand le décompte affiche *n*
+(la piste 1 sert donc aussi pour « zéro »). Le DFPlayer numérote les pistes dans l'ordre où elles
+ont été copiées sur la carte SD : copier les fichiers un par un, dans l'ordre.
+
+## Compilation
+
+Projet [PlatformIO](https://platformio.org/) :
+
+```
+pio run -t upload -t monitor
+```
+
+La plateforme est figée sur `espressif32@6.12.0` (cœur Arduino 2.0.17), celle avec laquelle le
+projet a été développé. Les versions plus récentes (cœur Arduino 4.x) cassent l'encodeur, le
+tactile et l'affichage.
+
+### Logs
+
+Le niveau de détail de la console (9600 bauds) se règle dans `platformio.ini` :
+
+```ini
+build_flags = -DCORE_DEBUG_LEVEL=3
+```
+
+- `3` (par défaut) : changements d'état, déclenchements, démarrage du DFPlayer
+- `4` : en plus les pas de l'encodeur, le décompte, les échanges avec l'écran (`->` envoyé,
+  `<-` reçu) et, après chaque tir, la marge de pile restante de chaque tâche
+- `0` : aucun log
+
+## Organisation du code
+
+- `src/main.cpp` : machine à états, encodeur, bouton, réglages, décompte et appareil photo
+- `src/ShotSequencer.*` : séquence vanne/flash précise à la microseconde (`esp_timer`)
+- `src/NextionDisplay.*` : pilote Nextion ; une seule tâche possède la liaison série
+- `materials/` : images de l'interface (fonds et variantes « sélectionné ») et police
+- `docs/` : documentation ESP32
+
+## Projet Nextion (HMI)
+
+Le projet HMI n'est pas encore dans le dépôt. Le code dépend de ces éléments :
+
+| Page             | Id | Composants (id : nom)                                                             |
+|------------------|----|-----------------------------------------------------------------------------------|
+| démarrage        | 0  |                                                                                   |
+| `configure`      | 1  | 2 : `delay_ms`, 3 : `interval`, 4 : `drops_count`, 5 : `drop_size`, 6 : `countdown` |
+| `countdown`      | 2  | 1 : `coundown_v`                                                                  |
+| purge            | 3  |                                                                                   |
+
+Les champs de la page `configure` doivent envoyer leur identifiant au relâchement
+(« Send Component ID » coché sur l'événement Touch Release). Un champ sélectionné est mis en
+évidence par `picc` : image 0 pour le fond normal, 1 à 5 pour les variantes « sélectionné ».
