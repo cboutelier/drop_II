@@ -1,0 +1,234 @@
+#include "Controller.h"
+
+#include <Arduino.h>
+#include <StateMachine.h>
+
+#include "Config.h"
+#include "Inputs.h"
+#include "Screens.h"
+#include "Settings.h"
+#include "Shooting.h"
+
+static const char *TAG = "drop";
+
+static StateMachine machine = StateMachine();
+
+// Time reference of the timed states (Initial, Wait), used by loop() only.
+static unsigned long startTime;
+
+//-------------------------------------------------- DIAGNOSTICS -----------------------------
+
+// Smallest stack space left so far on each task (debug level only).
+static void logStackMargins()
+{
+#if CORE_DEBUG_LEVEL >= ARDUHAL_LOG_LEVEL_DEBUG
+  const TaskHandle_t tasks[] = {encoderTaskHandle, launchButtonTaskHandle, countdownTaskHandle, cameraTaskHandle, NULL};
+  for (TaskHandle_t task : tasks)
+  {
+    ESP_LOGD(TAG, "Stack margin %s: %u bytes", pcTaskGetName(task), (unsigned)uxTaskGetStackHighWaterMark(task));
+  }
+#endif
+}
+
+//-------------------------------------------------- BUTTON ACTIONS -----------------------------
+
+// Long press on the configure page.
+static void goToPurge()
+{
+  // Page change queued before the state machine can react, so that the help
+  // text set by PurgeStateMethod lands on the purge page.
+  nextion::sendCommand("page 3");
+  purgeRequested = true;
+}
+
+static void PurgePressed()
+{
+  ESP_LOGI(TAG, "purging");
+  gpio_set_level(VALVE_OUTPUT, 1);
+}
+
+static void PurgeReleased()
+{
+  gpio_set_level(VALVE_OUTPUT, 0);
+  ESP_LOGI(TAG, "StopPurging");
+}
+
+static void DropOnceOnPurge()
+{
+  gpio_set_level(VALVE_OUTPUT, 1);
+  vTaskDelay(pdMS_TO_TICKS(dropSize));
+  gpio_set_level(VALVE_OUTPUT, 0);
+}
+
+//-------------------------------------------------- STATES -----------------------------
+
+static void InitialStateMethod()
+{
+  if (machine.executeOnce)
+  {
+    startTime = millis();
+    ESP_LOGI(TAG, "Initial state");
+  }
+}
+
+static void ConfigureStateMethod()
+{
+  if (machine.executeOnce)
+  {
+    ESP_LOGI(TAG, "ConfigureStateMethod");
+    startTime = millis();
+    launchButton.attachClick(buttonClick);
+    launchButton.attachLongPressStop(goToPurge);
+  }
+}
+
+static void ReadyStateMethod()
+{
+  if (machine.executeOnce)
+  {
+    ESP_LOGI(TAG, "ReadyStateMethod");
+  }
+}
+
+static void LaunchStateMethod()
+{
+  if (machine.executeOnce)
+  {
+    ESP_LOGI(TAG, "LaunchStateMethod");
+    startTime = millis();
+    startCountdown();
+  }
+}
+
+static void WaitStateMethod()
+{
+  if (machine.executeOnce)
+  {
+    ESP_LOGI(TAG, "WaitStateMethod");
+    logStackMargins();
+  }
+}
+
+static void PurgeStateMethod()
+{
+  if (machine.executeOnce)
+  {
+    purgeRequested = false;
+    currentPage = PURGE_PAGE;
+    helpText.setText(HELP_PURGE);
+    ESP_LOGI(TAG, "PurgeStateMethod");
+    launchButton.attachLongPressStop(PurgeReleased);
+    launchButton.attachLongPressStart(PurgePressed);
+    launchButton.attachClick(DropOnceOnPurge);
+  }
+}
+
+//-------------------------------------------------- TRANSITIONS -----------------------------
+
+static bool transitionInitialToConfigure()
+{
+  if (millis() > startTime + 3000)
+  {
+    showConfigurePage();
+    return true;
+  }
+  return false;
+}
+
+static bool transitionConfigureToReady()
+{
+  if (launchPressed.exchange(false))
+  {
+    saveSettings();
+    nextion::sendCommand("page 2");
+    runningCountDownField.setValue(countDownValue);
+    currentPage = COUNTDOWN_PAGE;
+    return true;
+  }
+  return false;
+}
+
+static bool transitionConfigureToPurge()
+{
+  if (purgeRequested.exchange(false))
+  {
+    ESP_LOGI(TAG, "Transition configure to purge");
+    encoderChanged = false;
+    return true;
+  }
+  return false;
+}
+
+static bool transitionPurgeToConfigure()
+{
+  if (encoderChanged.exchange(false))
+  {
+    ESP_LOGI(TAG, "Quitting purge...");
+    purgeRequested = false;
+    showConfigurePage();
+    return true;
+  }
+  return false;
+}
+
+static bool transitionReadyToConfigure()
+{
+  if (encoderChanged.exchange(false))
+  {
+    showConfigurePage();
+    return true;
+  }
+  return false;
+}
+
+static bool transitionReadyToLaunch()
+{
+  return launchPressed.exchange(false);
+}
+
+static bool transitionLaunchToWait()
+{
+  if (countDownValue == 0)
+  {
+    startTime = millis();
+    return true;
+  }
+  return false;
+}
+
+static bool transitionWaitToReady()
+{
+  if (millis() > startTime + 5000)
+  {
+    runningCountDownField.setValue(countDownStart);
+    countDownValue = countDownStart.load();
+    return true;
+  }
+  return false;
+}
+
+//-------------------------------------------------- PUBLIC -----------------------------
+
+void controllerSetup()
+{
+  State *InitialState = machine.addState(&InitialStateMethod);
+  State *ConfigureState = machine.addState(&ConfigureStateMethod);
+  State *ReadyState = machine.addState(&ReadyStateMethod);
+  State *LaunchState = machine.addState(&LaunchStateMethod);
+  State *WaitState = machine.addState(&WaitStateMethod);
+  State *PurgeState = machine.addState(&PurgeStateMethod);
+
+  InitialState->addTransition(&transitionInitialToConfigure, ConfigureState);
+  ConfigureState->addTransition(&transitionConfigureToReady, ReadyState);
+  ConfigureState->addTransition(&transitionConfigureToPurge, PurgeState);
+  PurgeState->addTransition(&transitionPurgeToConfigure, ConfigureState);
+  ReadyState->addTransition(&transitionReadyToConfigure, ConfigureState);
+  ReadyState->addTransition(&transitionReadyToLaunch, LaunchState);
+  LaunchState->addTransition(&transitionLaunchToWait, WaitState);
+  WaitState->addTransition(&transitionWaitToReady, ReadyState);
+}
+
+void controllerRun()
+{
+  machine.run();
+}

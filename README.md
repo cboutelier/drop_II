@@ -100,7 +100,14 @@ build_flags = -DCORE_DEBUG_LEVEL=3
 
 ## Organisation du code
 
-- `src/main.cpp` : machine à états, encodeur, bouton, réglages, décompte et appareil photo
+- `src/main.cpp` : `setup()` et `loop()`, configuration des sorties
+- `src/Config.h` : broches et taille de pile des tâches
+- `src/Settings.*` : réglages du tir, conservés en mémoire non volatile
+- `src/Screens.*` : pages et composants Nextion, page de configuration, textes d'aide
+- `src/Inputs.*` : tâches de l'encodeur et du bouton de lancement
+- `src/Audio.*` : décompte vocal (DFPlayer)
+- `src/Shooting.*` : tâches du décompte et de l'appareil photo, lancement de la séquence
+- `src/Controller.*` : machine à états (configuration, prêt, lancement, attente, purge)
 - `src/ShotSequencer.*` : séquence vanne/flash précise à la microseconde (`esp_timer`)
 - `src/NextionDisplay.*` : pilote Nextion ; une seule tâche possède la liaison série
 - `HMI/Drop_catcher/Drop_catcher_II.HMI` : projet de l'écran Nextion (Nextion Editor)
