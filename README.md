@@ -57,7 +57,7 @@ l'encodeur revient à la configuration.
 | Réglage              | Unité | Minimum | Rôle                                                       |
 |----------------------|-------|---------|------------------------------------------------------------|
 | Délai (`delay_ms`)   | ms    | 0       | de la **fin** de la première goutte jusqu'au flash         |
-| Taille (`drop_size`) | ms    | 20      | durée d'ouverture de la vanne pour chaque goutte           |
+| Taille (`drop_size`) | ms    | 5       | durée d'ouverture de la vanne pour chaque goutte           |
 | Intervalle           | ms    | 1       | vanne fermée entre deux gouttes                            |
 | Nombre de gouttes    |       | 1       | 30 au maximum                                              |
 | Décompte             | s     | 0       | l'appareil s'ouvre 1 s avant la première goutte            |
