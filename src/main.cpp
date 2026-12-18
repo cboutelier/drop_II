@@ -5,16 +5,17 @@
 #include <StateMachine.h>
 #include <Preferences.h>
 #include "DFRobotDFPlayerMini.h"
+#include <atomic>
 
 // Console logs: level set by CORE_DEBUG_LEVEL in platformio.ini (3 = info,
 // 4 = debug, including the Nextion exchanges).
 static const char *TAG = "drop";
 
 StateMachine machine = StateMachine();
-extern bool launchPressed;
-extern bool encoderChanged;
-extern bool purgeRequested;
-extern int currentPage;
+extern std::atomic<bool> launchPressed;
+extern std::atomic<bool> encoderChanged;
+extern std::atomic<bool> purgeRequested;
+extern std::atomic<int> currentPage;
 
 #define DELAY_FIRST_DROP_MS "FIRST_DR_MS"
 #define COUNT_DOWN "COUNT_DOWN"
@@ -162,27 +163,34 @@ DFRobotDFPlayerMini myDFPlayer;
 //-------------------------------------------------- BUSINESS REGION -----------------------------
 Preferences preferences;
 
-int delayFirstDrop = 456;
-int countDownStart = 5;
-int countDownValue = 0;
+// Variables shared between tasks running on both cores (encoder, launch
+// button, countdown, drop/flash/camera, loop) are atomic: each read or write
+// is seen whole and up to date by the other tasks.
+
+// Settings: written by the encoder task, read by the shooting tasks.
+std::atomic<int> delayFirstDrop{456};
+std::atomic<int> countDownStart{5};
+std::atomic<int> countDownValue{0};
 // Size of the drop in ms
-int dropSize = 30;
+std::atomic<int> dropSize{30};
 
 // Number of drops to launch
-int dropCount = 1;
+std::atomic<int> dropCount{1};
 
 // Interval between drops
-int interval = 120;
+std::atomic<int> interval{120};
 
-int selectedField = 1;
+std::atomic<int> selectedField{1};
 
-bool launchPressed = false;
-bool encoderChanged = false;
-bool purgeRequested = false;
-int currentPage = 0;
+// Events raised by the encoder and button tasks, consumed by the state
+// machine in loop() with exchange(false), so that none can be lost.
+std::atomic<bool> launchPressed{false};
+std::atomic<bool> encoderChanged{false};
+std::atomic<bool> purgeRequested{false};
+std::atomic<int> currentPage{0};
 
-int cameraPulseWidth = 2500;
-int flashPulseWidth = 10;
+const int cameraPulseWidth = 2500;
+const int flashPulseWidth = 10;
 
 unsigned long startTime;
 
@@ -373,7 +381,7 @@ void rotate(ESPRotary &r)
         countDownStart--;
       }
       countDownField.setValue(countDownStart);
-      countDownValue = countDownStart;
+      countDownValue = countDownStart.load();
       break;
 
     case DROPSIZE_FIELD:
@@ -464,7 +472,7 @@ void onDisplayTouch(uint8_t page, uint8_t component, bool pressed)
   case DROPSIZE_FIELD:
   case DROPCOUNT_FIELD:
   case INTERVAL_FIELD:
-    ESP_LOGD(TAG, "Selection %d -> %d", selectedField, component);
+    ESP_LOGD(TAG, "Selection %d -> %d", selectedField.load(), component);
     selectField(selectedField, component);
     break;
 
@@ -558,9 +566,8 @@ void PurgeStateMethod()
 bool transitionConfigureToReady()
 {
 
-  if (launchPressed)
+  if (launchPressed.exchange(false))
   {
-    launchPressed = false;
     saveSettings();
     nextion::sendCommand("page 2");
     runningCountDownField.setValue(countDownValue);
@@ -574,9 +581,8 @@ bool transitionConfigureToReady()
 bool transitionReadyToLaunch()
 {
 
-  if (launchPressed)
+  if (launchPressed.exchange(false))
   {
-    launchPressed = false;
     return true;
   }
 
@@ -585,9 +591,8 @@ bool transitionReadyToLaunch()
 
 bool transitionReadyToConfigure()
 {
-  if (encoderChanged)
+  if (encoderChanged.exchange(false))
   {
-    encoderChanged = false;
     nextion::sendCommand("page 1");
     initConfigurePage();
     currentPage = 1;
@@ -626,7 +631,7 @@ bool transitionWaitToReady()
   if (curentTime > (startTime + 5000))
   {
     runningCountDownField.setValue(countDownStart);
-    countDownValue = countDownStart;
+    countDownValue = countDownStart.load();
     return true;
   }
   return false;
@@ -634,11 +639,10 @@ bool transitionWaitToReady()
 
 bool transitionPurgeToConfigure()
 {
-  if (encoderChanged)
+  if (encoderChanged.exchange(false))
   {
     ESP_LOGI(TAG, "Quitting purge...");
     purgeRequested = false;
-    encoderChanged = false;
     nextion::sendCommand("page 1");
     initConfigurePage();
     currentPage = 1;
@@ -649,10 +653,9 @@ bool transitionPurgeToConfigure()
 
 bool transitionConfigureToPurge()
 {
-  if (purgeRequested)
+  if (purgeRequested.exchange(false))
   {
     ESP_LOGI(TAG, "Transition configure to purge");
-    purgeRequested = false;
     encoderChanged = false;
     return true;
   }
@@ -701,7 +704,7 @@ void loadSettings()
   {
     ESP_LOGI(TAG, "no pref");
   }
-  countDownValue = countDownStart;
+  countDownValue = countDownStart.load();
   preferences.end();
 }
 
@@ -722,15 +725,24 @@ static void process_countdown_queue(void *pvParameters)
   for (;;)
   {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+
+    // The camera opens 1 s before the drop. With a countdown of 0 or 1, the
+    // loop below never reaches 1, so open it right away.
+    if (countDownValue <= 1)
+    {
+      ESP_LOGI(TAG, "Camera fire");
+      xTaskNotify(task_camera_fire, 0, eSetValueWithOverwrite);
+    }
+
     while (countDownValue > 0)
     {
       vTaskDelay(1000 / portTICK_PERIOD_MS);
 
-      countDownValue--;
-      myDFPlayer.play(countDownValue + 1);
-      runningCountDownField.setValue(countDownValue);
-      ESP_LOGD(TAG, "Countdown: %d", countDownValue);
-      if (countDownValue == 1)
+      int remaining = --countDownValue;
+      myDFPlayer.play(remaining + 1);
+      runningCountDownField.setValue(remaining);
+      ESP_LOGD(TAG, "Countdown: %d", remaining);
+      if (remaining == 1)
       {
         ESP_LOGI(TAG, "Camera fire");
         xTaskNotify(task_camera_fire, 0, eSetValueWithOverwrite);
