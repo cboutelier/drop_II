@@ -29,6 +29,10 @@ namespace nextion
   // Queues "<object>.val=<value>".
   bool setNumber(const char *object, int32_t value);
 
+  // Queues <object>.txt="<text>". The text must fit the font of the
+  // component (no accents with an ASCII font) and its txt_maxl.
+  bool setText(const char *object, const char *text);
+
   // Sets the handler called by processEvents() for each touch event.
   void onTouch(TouchHandler handler);
 
@@ -41,6 +45,16 @@ namespace nextion
   public:
     explicit Number(const char *name) : name_(name) {}
     bool setValue(int32_t value) const { return setNumber(name_, value); }
+
+  private:
+    const char *name_;
+  };
+
+  class Text
+  {
+  public:
+    explicit Text(const char *name) : name_(name) {}
+    bool setText(const char *text) const { return nextion::setText(name_, text); }
 
   private:
     const char *name_;

@@ -41,7 +41,8 @@ le module d'encodeur fournit le sien.
 
 1. Au démarrage, la page de configuration s'affiche après 3 s.
 2. Toucher un champ pour le sélectionner, tourner l'encodeur pour le régler. Tourner vite fait
-   avancer les réglages en millisecondes de 5 par cran.
+   avancer les réglages en millisecondes de 5 par cran. Le bas de l'écran explique l'effet du
+   champ sélectionné.
 3. Appuyer sur le bouton de lancement : les réglages sont enregistrés et la page de décompte
    s'affiche. Tourner l'encodeur revient à la configuration.
 4. Appuyer à nouveau : le décompte démarre, puis la séquence de tir. L'appareil revient prêt pour
@@ -123,5 +124,6 @@ Les champs de la page `configure` doivent envoyer leur identifiant au relâcheme
 (« Send Component ID » coché sur l'événement Touch Release). Un champ sélectionné est mis en
 évidence par `picc` : image 0 pour le fond normal, 1 à 5 pour les variantes « sélectionné ».
 
-Les pages `configure` et `purge` ont aussi un composant `help` (id 7) qui envoie son identifiant :
-le firmware l'ignore.
+Les pages `configure` et `purge` ont une zone de texte `help` (id 7, deux lignes d'environ
+50 caractères) : le firmware y écrit l'explication du champ sélectionné, ou le mode d'emploi de
+la purge. Les textes sont sans accents, au cas où la police ne les contiendrait pas.

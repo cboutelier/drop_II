@@ -89,26 +89,33 @@ const nextion::Number intervalField("interval");
 // Page "countdown"
 const nextion::Number runningCountDownField("coundown_v");
 
+// Text area (id 7) of the "configure" and "purge" pages: 2 lines of about
+// 50 characters. No accents: the font may not have them.
+const nextion::Text helpText("help");
+const char *const HELP_NO_FIELD = "Touchez un champ pour le regler avec l'encodeur.";
+const char *const HELP_PURGE = "Appui long : vanne ouverte. Appui court : une goutte. Tourner l'encodeur : retour.";
+
 // A field is highlighted by cropping its background from another picture
 // (picc): 0 is the plain dashboard, each field has its "selected" variant.
-struct FieldPicture
+struct Field
 {
   int id;
   const char *name;
   int selectedPicture;
+  const char *help;
 };
 
-const FieldPicture FIELD_PICTURES[] = {
-    {DELAY_FIELD, "delay_ms", 1},
-    {COUNTDOWN_FIELD, "countdown", 2},
-    {DROPCOUNT_FIELD, "drops_count", 3},
-    {DROPSIZE_FIELD, "drop_size", 4},
-    {INTERVAL_FIELD, "interval", 5},
+const Field FIELDS[] = {
+    {DELAY_FIELD, "delay_ms", 1, "Temps entre la fin de la 1re goutte et le flash. Plus long : la scene est saisie plus tard."},
+    {COUNTDOWN_FIELD, "countdown", 2, "Secondes avant le tir. L'appareil s'ouvre 1 s avant la premiere goutte."},
+    {DROPCOUNT_FIELD, "drops_count", 3, "Gouttes lachees a chaque tir. 2 ou plus pour obtenir des collisions."},
+    {DROPSIZE_FIELD, "drop_size", 4, "Temps d'ouverture de la vanne pour chaque goutte. Plus long : goutte plus grosse."},
+    {INTERVAL_FIELD, "interval", 5, "Vanne fermee entre deux gouttes. Regle le moment, donc la hauteur, de la collision."},
 };
 
-const FieldPicture *findField(int id)
+const Field *findField(int id)
 {
-  for (const FieldPicture &field : FIELD_PICTURES)
+  for (const Field &field : FIELDS)
   {
     if (field.id == id)
     {
@@ -331,18 +338,19 @@ void loop()
 void selectField(int previousSelected, int selected)
 {
   char command[32];
-  const FieldPicture *previous = findField(previousSelected);
+  const Field *previous = findField(previousSelected);
   if (previous != nullptr)
   {
     snprintf(command, sizeof(command), "%s.picc=0", previous->name);
     nextion::sendCommand(command);
   }
-  const FieldPicture *next = findField(selected);
+  const Field *next = findField(selected);
   if (next != nullptr)
   {
     snprintf(command, sizeof(command), "%s.picc=%d", next->name, next->selectedPicture);
     nextion::sendCommand(command);
   }
+  helpText.setText(next != nullptr ? next->help : HELP_NO_FIELD);
   ESP_LOGD(TAG, "Selected: %d", selected);
   selectedField = selected;
 }
@@ -360,6 +368,8 @@ void showConfigurePage()
 {
   nextion::sendCommand("page 1");
   initConfigurePage();
+  // Loading the page resets the highlight: show the selection and its help again.
+  selectField(0, selectedField);
   currentPage = CONFIGURE_PAGE;
 }
 
@@ -393,8 +403,10 @@ void logStackMargins()
 
 void goToPurge()
 {
-  purgeRequested = true;
+  // Page change queued before the state machine can react, so that the help
+  // text set by PurgeStateMethod lands on the purge page.
   nextion::sendCommand("page 3");
+  purgeRequested = true;
 }
 
 void ConfigureStateMethod()
@@ -460,6 +472,7 @@ void PurgeStateMethod()
   {
     purgeRequested = false;
     currentPage = PURGE_PAGE;
+    helpText.setText(HELP_PURGE);
     ESP_LOGI(TAG, "PurgeStateMethod");
     launchButton.attachLongPressStop(PurgeReleased);
     launchButton.attachLongPressStart(PurgePressed);

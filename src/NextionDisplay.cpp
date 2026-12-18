@@ -10,7 +10,8 @@ namespace nextion
   {
     constexpr const char *TAG = "nextion";
 
-    constexpr size_t MAX_COMMAND_LENGTH = 63;
+    // Room for a text attribute of 255 characters (the Nextion maximum).
+    constexpr size_t MAX_COMMAND_LENGTH = 300;
     constexpr UBaseType_t COMMAND_QUEUE_LENGTH = 16;
     constexpr UBaseType_t EVENT_QUEUE_LENGTH = 8;
     constexpr TickType_t ENQUEUE_TIMEOUT = pdMS_TO_TICKS(100);
@@ -185,6 +186,30 @@ namespace nextion
       ESP_LOGW(TAG, "Object name too long: %s", object);
       return false;
     }
+    return enqueue(command);
+  }
+
+  bool setText(const char *object, const char *text)
+  {
+    Command command;
+    int length = snprintf(command.text, sizeof(command.text), "%s.txt=\"", object);
+    const char *c = text;
+    // Each character takes at most 2 bytes (escaped), plus the closing quote.
+    for (; *c != '\0' && length >= 0 && length <= (int)MAX_COMMAND_LENGTH - 3; c++)
+    {
+      if (*c == '"' || *c == '\\')
+      {
+        command.text[length++] = '\\';
+      }
+      command.text[length++] = *c;
+    }
+    if (*c != '\0' || length < 0)
+    {
+      ESP_LOGW(TAG, "Text too long for %s", object);
+      return false;
+    }
+    command.text[length++] = '"';
+    command.text[length] = '\0';
     return enqueue(command);
   }
 
