@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include "NextionDisplay.h"
+#include "ShotSequencer.h"
 #include <ESPRotary.h>
 #include "OneButton.h"
 #include <StateMachine.h>
@@ -199,15 +200,10 @@ unsigned long startTime;
 #define dwoff(port, pin) (port &= ~(_BV(pin)))
 
 static TaskHandle_t task_handle_countdown;
-static TaskHandle_t task_drop_release;
 static TaskHandle_t task_camera_fire;
-static TaskHandle_t task_flash_fire;
 
-// static void process_callback_queue(void *pvParameters);
 static void process_countdown_queue(void *pvParameters);
-static void process_release_drop_queue(void *pvParameters);
 static void process_camera_fire_queue(void *pvParameters);
-static void process_flash_fire_queue(void *pvParameters);
 
 void configureGPIO()
 {
@@ -232,6 +228,7 @@ void setup()
   Serial.begin(9600);
   delay(1000);
   configureGPIO();
+  shot::begin(VALVE_OUTPUT, FLASH_OUTPUT);
 
   FPSerial.begin(9600, SERIAL_8N1, /*rx =*/GPIO_NUM_23, /*tx =*/GPIO_NUM_22);
   ESP_LOGI(TAG, "Initializing DFPlayer (may take 3 to 5 seconds)");
@@ -266,9 +263,7 @@ void setup()
   nextion::onTouch(onDisplayTouch);
 
   xTaskCreate(process_countdown_queue, "countdown", 2048, nullptr, 5, &task_handle_countdown);
-  xTaskCreate(process_release_drop_queue, "drop_release", 2048, nullptr, 5, &task_drop_release);
   xTaskCreate(process_camera_fire_queue, "camera_fire", 2048, nullptr, 5, &task_camera_fire);
-  xTaskCreate(process_flash_fire_queue, "flash_fire", 2048, nullptr, 5, &task_flash_fire);
 }
 void selectField(int previousSelected, int selected)
 {
@@ -751,8 +746,13 @@ static void process_countdown_queue(void *pvParameters)
 
     if (countDownValue == 0)
     {
-      ESP_LOGI(TAG, "Drop release");
-      xTaskNotify(task_drop_release, 0, eSetValueWithOverwrite);
+      shot::Settings settings;
+      settings.dropSizeMs = dropSize;
+      settings.intervalMs = interval;
+      settings.dropCount = dropCount;
+      settings.flashDelayMs = delayFirstDrop;
+      settings.flashPulseMs = flashPulseWidth;
+      shot::start(settings);
     }
   }
 }
@@ -767,54 +767,5 @@ static void process_camera_fire_queue(void *pvParameters)
     vTaskDelay(cameraPulseWidth / portTICK_PERIOD_MS);
     gpio_set_level(CAMERA_OUTPUT, 0);
     ESP_LOGI(TAG, "Release trigger camera");
-  }
-}
-
-static void process_flash_fire_queue(void *pvParameters)
-{
-
-  for (;;)
-  {
-    double delay = 0;
-
-    delay = delayFirstDrop;
-    ESP_LOGI(TAG, "Using the flash trigger delay %lf", delay);
-
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    vTaskDelay((delay) / portTICK_PERIOD_MS);
-    ESP_LOGI(TAG, "fired after %f!", delay);
-
-    gpio_set_level(FLASH_OUTPUT, 1);
-    vTaskDelay(flashPulseWidth / portTICK_PERIOD_MS);
-    gpio_set_level(FLASH_OUTPUT, 0);
-  }
-}
-
-static void process_release_drop_queue(void *pvParameters)
-{
-
-  for (;;)
-  {
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    ESP_LOGI(TAG, "One drop released!");
-
-    gpio_set_level(VALVE_OUTPUT, 1);
-    vTaskDelay(dropSize / portTICK_PERIOD_MS);
-    gpio_set_level(VALVE_OUTPUT, 0);
-
-    // Trigger the flash
-    xTaskNotify(task_flash_fire, 0, eSetValueWithOverwrite);
-
-    if (dropCount > 1)
-    {
-      for (int i = 0; i < dropCount - 1; i++)
-      {
-        ESP_LOGI(TAG, "Another drop released!");
-        vTaskDelay(interval / portTICK_PERIOD_MS);
-        gpio_set_level(VALVE_OUTPUT, 1);
-        vTaskDelay(dropSize / portTICK_PERIOD_MS);
-        gpio_set_level(VALVE_OUTPUT, 0);
-      }
-    }
   }
 }
