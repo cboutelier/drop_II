@@ -9,6 +9,7 @@
 //   Shooting    countdown and camera tasks, start of the sequence
 //   Sweep       interval sweep over a series of shots
 //   Presets     8 slots of settings, presets page
+//   Purge       purge page: drop, held opening, drain, prime
 //   Controller  state machine
 //   ShotSequencer, NextionDisplay: precise drop/flash sequence, display driver
 //
@@ -23,6 +24,7 @@
 #include "Inputs.h"
 #include "NextionDisplay.h"
 #include "Presets.h"
+#include "Purge.h"
 #include "Screens.h"
 #include "Settings.h"
 #include "Shooting.h"
@@ -48,6 +50,7 @@ void setup()
   audioSetup();
   loadSettings();
   presetsSetup();
+  purgeSetup();
 
   nextion::begin(Serial2, 9600);
   nextion::sendCommand("thsp=600"); // sleep after 10 minutes without touch

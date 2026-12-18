@@ -19,7 +19,7 @@ const nextion::Number runningCountDownField("coundown_v");
 // 2 lines of about 50 characters. No accents: the font may not have them.
 const nextion::Text helpText("help");
 static const char *const HELP_NO_FIELD = "Touchez un champ pour le regler avec l'encodeur.";
-const char *const HELP_PURGE = "Appui long : vanne ouverte. Appui court : une goutte. Tourner l'encodeur : retour.";
+const char *const HELP_PURGE = "Court : une goutte. Long : ouverte. 2 clics : vidange. 3 clics : amorcage. Encodeur : retour.";
 
 std::atomic<int> currentPage{0};
 std::atomic<int> selectedField{1};

@@ -24,7 +24,7 @@ namespace shot
     uint32_t intervalMs;   // valve closed between two drops
     uint32_t dropCount;    // number of drops
     uint32_t flashDelayMs; // from the end of the first drop to the flash
-    uint32_t flashPulseMs; // flash trigger pulse
+    uint32_t flashPulseMs; // flash trigger pulse, 0 for no flash (purge)
   };
 
   // Creates the timer. The pins must already be configured as outputs.
@@ -35,4 +35,8 @@ namespace shot
   bool start(const Settings &settings);
 
   bool isRunning();
+
+  // Aborts the running sequence, if any, and leaves the valve and the flash
+  // off. Waits about 2 ms: call it from a task, not from an interrupt.
+  void stop();
 }

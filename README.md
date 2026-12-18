@@ -49,8 +49,18 @@ le module d'encodeur fournit le sien.
    un nouveau tir 5 s après la fin du décompte.
 
 **Purge** : un appui long sur le bouton de lancement depuis la configuration ouvre la page de purge.
-Là, un appui long ouvre la vanne tant qu'il est maintenu, un appui court lâche une goutte. Tourner
-l'encodeur revient à la configuration.
+Là, le bouton de lancement commande la vanne :
+
+| Action         | Effet                                                                          |
+|----------------|--------------------------------------------------------------------------------|
+| appui court    | une goutte (réglage « taille »)                                                |
+| appui long     | vanne ouverte tant que l'appui est maintenu                                    |
+| double-clic    | **vidange** : vanne ouverte sans tenir le bouton, 10 min au maximum            |
+| triple-clic    | **amorçage** : 20 ouvertures de 50 ms pour chasser l'air, une pause de 1 s, puis 3 gouttes aux réglages du tir pour les vérifier |
+
+N'importe quel appui arrête une vidange ou un amorçage en cours, et tourner l'encodeur revient à la
+configuration en refermant la vanne. Le titre de la page indique le mode : `VIDANGE`, `AMORCAGE`,
+puis `PURGE` une fois la vanne refermée. Le flash ne se déclenche jamais sur cette page.
 
 **Balayage** : pour trouver la hauteur de la collision en une série de tirs, l'intervalle entre les
 gouttes peut avancer d'un pas après chaque tir.
@@ -139,6 +149,7 @@ build_flags = -DCORE_DEBUG_LEVEL=3
 - `src/Shooting.*` : tâches du décompte et de l'appareil photo, lancement de la séquence
 - `src/Sweep.*` : mode balayage de l'intervalle
 - `src/Presets.*` : stockage des 8 préréglages
+- `src/Purge.*` : page de purge (goutte, ouverture maintenue, vidange, amorçage)
 - `src/Controller.*` : machine à états (configuration, prêt, lancement, attente, purge, préréglages)
 - `src/ShotSequencer.*` : séquence vanne/flash précise à la microseconde (`esp_timer`)
 - `src/NextionDisplay.*` : pilote Nextion ; une seule tâche possède la liaison série
@@ -157,7 +168,7 @@ en `.tft`, puis à charger sur l'écran (carte microSD ou liaison série). Le re
 | démarrage        | 0  |                                                                                   |
 | `configure`      | 1  | 2 : `delay_ms`, 3 : `interval`, 4 : `drops_count`, 5 : `drop_size`, 6 : `countdown`, 7 : `help`, 8 : `presets` |
 | `countdown`      | 2  | 1 : `coundown_v`                                                                  |
-| `purge`          | 3  |                                                                                   |
+| `purge`          | 3  | 1 : `t0` (titre, `txt_maxl` 10 : le firmware y écrit le mode)                     |
 | `presets`        | 4  | 1 à 8 : `b0` à `b7`, 9 : `mode`, 10 : `back`, 11 : `help`                         |
 
 Les champs et le bouton `presets` de la page `configure`, ainsi que les boutons de la page

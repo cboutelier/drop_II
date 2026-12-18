@@ -37,6 +37,7 @@ namespace shot
     int64_t startUs = 0;
 
     std::atomic<bool> running{false};
+    std::atomic<bool> aborted{false};
 
     void addEvent(int64_t atUs, gpio_num_t pin, uint32_t level)
     {
@@ -47,7 +48,7 @@ namespace shot
     // preempts it, except interrupts.
     void onTimer(void *)
     {
-      while (nextEvent < eventCount)
+      while (nextEvent < eventCount && !aborted)
       {
         const Event &event = events[nextEvent];
         const int64_t dueUs = startUs + event.atUs;
@@ -60,6 +61,10 @@ namespace shot
         while (esp_timer_get_time() < dueUs)
         {
           // busy-wait, at most EARLY_US
+        }
+        if (aborted)
+        {
+          break;
         }
         gpio_set_level(event.pin, event.level);
         nextEvent++;
@@ -112,8 +117,11 @@ namespace shot
       addEvent(i * periodUs, valve, 1);
       addEvent(i * periodUs + dropUs, valve, 0);
     }
-    addEvent(flashUs, flash, 1);
-    addEvent(flashUs + int64_t(settings.flashPulseMs) * 1000, flash, 0);
+    if (settings.flashPulseMs > 0)
+    {
+      addEvent(flashUs, flash, 1);
+      addEvent(flashUs + int64_t(settings.flashPulseMs) * 1000, flash, 0);
+    }
 
     // Stable: at equal times, the order above is kept.
     std::stable_sort(events, events + eventCount,
@@ -121,8 +129,16 @@ namespace shot
                      { return a.atUs < b.atUs; });
 
     // Logged before arming the timer: no console output during the sequence.
-    ESP_LOGI(TAG, "%u drop(s) of %u ms every %u ms, flash %u ms after the first one",
-             drops, settings.dropSizeMs, settings.dropSizeMs + settings.intervalMs, settings.flashDelayMs);
+    if (settings.flashPulseMs > 0)
+    {
+      ESP_LOGI(TAG, "%u drop(s) of %u ms every %u ms, flash %u ms after the first one",
+               drops, settings.dropSizeMs, settings.dropSizeMs + settings.intervalMs, settings.flashDelayMs);
+    }
+    else
+    {
+      ESP_LOGI(TAG, "%u drop(s) of %u ms every %u ms, no flash",
+               drops, settings.dropSizeMs, settings.dropSizeMs + settings.intervalMs);
+    }
 
     startUs = esp_timer_get_time() + START_DELAY_US;
     esp_timer_start_once(timer, START_DELAY_US - EARLY_US);
@@ -132,5 +148,24 @@ namespace shot
   bool isRunning()
   {
     return running;
+  }
+
+  void stop()
+  {
+    if (timer == nullptr || !running)
+    {
+      return;
+    }
+    aborted = true;
+    esp_timer_stop(timer);
+    // A callback already running sees the flag before its next GPIO change;
+    // its busy-wait lasts at most EARLY_US. Wait for it, then force the
+    // outputs off.
+    vTaskDelay(pdMS_TO_TICKS(2));
+    gpio_set_level(valve, 0);
+    gpio_set_level(flash, 0);
+    running = false;
+    aborted = false;
+    ESP_LOGI(TAG, "Sequence stopped");
   }
 }
