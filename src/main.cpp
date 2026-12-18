@@ -1,12 +1,14 @@
 #include <Arduino.h>
-#include <Nextion.h>
+#include "NextionDisplay.h"
 #include <ESPRotary.h>
 #include "OneButton.h"
 #include <StateMachine.h>
 #include <Preferences.h>
 #include "DFRobotDFPlayerMini.h"
 
-// #define DEBUG_SERIAL_ENABLE
+// Console logs: level set by CORE_DEBUG_LEVEL in platformio.ini (3 = info,
+// 4 = debug, including the Nextion exchanges).
+static const char *TAG = "drop";
 
 StateMachine machine = StateMachine();
 extern bool launchPressed;
@@ -69,9 +71,7 @@ TaskHandle_t Encoder_Handle;
 
 void EncoderTask(void *pvParameters)
 {
-  String taskMessage = "Task running on core ";
-  taskMessage = taskMessage + xPortGetCoreID();
-  Serial.println(taskMessage);
+  ESP_LOGD(TAG, "%s running on core %d", pcTaskGetName(NULL), xPortGetCoreID());
   while (true)
   {
     // these two ESPEncoder library fcns use the callback fcns found after
@@ -91,9 +91,7 @@ TaskHandle_t LaunchButton_Handle;
 
 void LaunchButtongTask(void *pvParameters)
 {
-  String taskMessage = "Task running on core ";
-  taskMessage = taskMessage + xPortGetCoreID();
-  Serial.println(taskMessage);
+  ESP_LOGD(TAG, "%s running on core %d", pcTaskGetName(NULL), xPortGetCoreID());
   while (true)
   {
     lauchButton.tick();
@@ -102,7 +100,7 @@ void LaunchButtongTask(void *pvParameters)
 }
 void buttonClick()
 {
-  Serial.println("Button launch clicked...");
+  ESP_LOGI(TAG, "Button launch clicked...");
   launchPressed = true;
 }
 
@@ -111,7 +109,7 @@ void buttonSetup()
   lauchButton.setup(LAUNCH_BUTTON_PIN, INPUT_PULLUP, true);
   lauchButton.attachClick(buttonClick);
 
-  Serial.println("Setting up button task.");
+  ESP_LOGD(TAG, "Setting up button task.");
 
   taskCore = 1; // use primary core ro monitor rotary encoder
   xTaskCreatePinnedToCore(
@@ -122,7 +120,7 @@ void buttonSetup()
       2,                    /* Priority of the task */
       &LaunchButton_Handle, /* Handle for start, stopping, resuming task*/
       taskCore);            /* Core where the task should run */
-  Serial.println("Launch button task started.");
+  ESP_LOGD(TAG, "Launch button task started.");
 }
 
 //-------------------------------------------------- END LAUNCH BUTTON REGION -----------------------------
@@ -141,28 +139,19 @@ void buttonSetup()
 #define DROPCOUNT_FIELD 4
 #define INTERVAL_FIELD 3
 
-NexPage configurePage = NexPage(1, 0, "configure");
-NexNumber delayFirstDropField = NexNumber(1, 2, "delay_ms");
-NexNumber countDownField = NexNumber(1, 6, "countdown");
-NexNumber dropSizeField = NexNumber(1, 5, "drop_size");
-NexNumber dropCountField = NexNumber(1, 4, "drops_count");
-NexNumber intervalField = NexNumber(1, 3, "interval");
+// Page "configure" (id 1): the component ids are the *_FIELD values above.
+#define CONFIGURE_PAGE 1
+const nextion::Number delayFirstDropField("delay_ms");
+const nextion::Number countDownField("countdown");
+const nextion::Number dropSizeField("drop_size");
+const nextion::Number dropCountField("drops_count");
+const nextion::Number intervalField("interval");
 
-NexPage countDownPage = NexPage(2, 0, "countdown");
-NexNumber runningCountDownField = NexNumber(2, 1, "coundown_v");
-
-NexTouch *nex_listen_list[] = {
-    &delayFirstDropField,
-    &countDownField,
-    &dropSizeField,
-    &dropCountField,
-    &intervalField,
-    &runningCountDownField,
-
-    NULL};
+// Page "countdown" (id 2)
+const nextion::Number runningCountDownField("coundown_v");
 
 void selectField(int previousSelected, int selected);
-void fieldPressed(void *ptr);
+void onDisplayTouch(uint8_t page, uint8_t component, bool pressed);
 void initMainPage();
 
 //-------------------------------------------------- END NEXTION REGION -----------------------------
@@ -237,9 +226,7 @@ void setup()
   configureGPIO();
 
   FPSerial.begin(9600, SERIAL_8N1, /*rx =*/GPIO_NUM_23, /*tx =*/GPIO_NUM_22);
-  Serial.println();
-  Serial.println(F("DFRobot DFPlayer Mini Demo"));
-  Serial.println(F("Initializing DFPlayer ... (May take 3~5 seconds)"));
+  ESP_LOGI(TAG, "Initializing DFPlayer (may take 3 to 5 seconds)");
 
   if (!myDFPlayer.begin(FPSerial, /*isACK = */ true, /*doReset = */ true))
   { // Use serial to communicate with mp3.
@@ -251,16 +238,16 @@ void setup()
       delay(0); // Code to compatible with ESP8266 watch dog.
     }
   }
-  Serial.println(F("DFPlayer Mini online."));
+  ESP_LOGI(TAG, "DFPlayer online");
 
   myDFPlayer.volume(10); // Set volume value. From 0 to 30
   myDFPlayer.play(1);
 
   loadSettings();
 
-  nexInit();
-  sendCommand("thsp=600");
-  sendCommand("thup=1");
+  nextion::begin(Serial2, 9600);
+  nextion::sendCommand("thsp=600");
+  nextion::sendCommand("thup=1");
 
   encoderSetup();
 
@@ -268,12 +255,7 @@ void setup()
 
   defineStateMachine();
 
-  // delayZone.attachPush(p0_b0_Push, &delayZone);
-  delayFirstDropField.attachPop(fieldPressed, &delayFirstDropField);
-  countDownField.attachPop(fieldPressed, &countDownField);
-  dropCountField.attachPop(fieldPressed, &dropCountField);
-  dropSizeField.attachPop(fieldPressed, &dropSizeField);
-  intervalField.attachPop(fieldPressed, &intervalField);
+  nextion::onTouch(onDisplayTouch);
 
   xTaskCreate(process_countdown_queue, "countdown", 2048, nullptr, 5, &task_handle_countdown);
   xTaskCreate(process_release_drop_queue, "drop_release", 2048, nullptr, 5, &task_drop_release);
@@ -285,43 +267,42 @@ void selectField(int previousSelected, int selected)
   switch (previousSelected)
   {
   case DELAY_FIELD:
-    sendCommand("delay_ms.picc=0");
+    nextion::sendCommand("delay_ms.picc=0");
     break;
   case COUNTDOWN_FIELD:
-    sendCommand("countdown.picc=0");
+    nextion::sendCommand("countdown.picc=0");
     break;
   case DROPSIZE_FIELD:
-    sendCommand("drop_size.picc=0");
+    nextion::sendCommand("drop_size.picc=0");
     break;
   case DROPCOUNT_FIELD:
-    sendCommand("drops_count.picc=0");
+    nextion::sendCommand("drops_count.picc=0");
     break;
   case INTERVAL_FIELD:
-    sendCommand("interval.picc=0");
+    nextion::sendCommand("interval.picc=0");
     break;
 
   default:
     break;
   }
-  Serial.print("Selected: ");
-  Serial.println(selected);
+  ESP_LOGD(TAG, "Selected: %d", selected);
   switch (selected)
   {
   case DELAY_FIELD:
-    sendCommand("delay_ms.picc=1");
+    nextion::sendCommand("delay_ms.picc=1");
     break;
   case COUNTDOWN_FIELD:
-    Serial.println("Selecting countdown");
-    sendCommand("countdown.picc=2");
+    ESP_LOGD(TAG, "Selecting countdown");
+    nextion::sendCommand("countdown.picc=2");
     break;
   case DROPSIZE_FIELD:
-    sendCommand("drop_size.picc=4");
+    nextion::sendCommand("drop_size.picc=4");
     break;
   case DROPCOUNT_FIELD:
-    sendCommand("drops_count.picc=3");
+    nextion::sendCommand("drops_count.picc=3");
     break;
   case INTERVAL_FIELD:
-    sendCommand("interval.picc=5");
+    nextion::sendCommand("interval.picc=5");
     break;
 
   default:
@@ -332,7 +313,7 @@ void selectField(int previousSelected, int selected)
 
 void loop()
 {
-  nexLoop(nex_listen_list);
+  nextion::processEvents();
   machine.run();
 }
 
@@ -346,7 +327,7 @@ void encoderSetup()
   r.setLeftRotationHandler(showDirection);
   r.setRightRotationHandler(showDirection);
 
-  Serial.println("Setting up tasks.");
+  ESP_LOGD(TAG, "Setting up tasks.");
   // Upon setup this is the only task running; suspend all others.
   taskCore = 0; // use primary core ro monitor rotary encoder
   xTaskCreatePinnedToCore(
@@ -357,7 +338,7 @@ void encoderSetup()
       2,               /* Priority of the task */
       &Encoder_Handle, /* Handle for start, stopping, resuming task*/
       taskCore);       /* Core where the task should run */
-  Serial.println("Encoder task started.");
+  ESP_LOGD(TAG, "Encoder task started.");
 }
 
 void rotate(ESPRotary &r)
@@ -365,8 +346,7 @@ void rotate(ESPRotary &r)
   if (currentPage == 1)
   {
 
-    Serial.print("rotar position now: ");
-    Serial.println(r.getPosition());
+    ESP_LOGD(TAG, "Encoder position: %d", (int)r.getPosition());
     Encoder_state.rotar_state = r.getPosition();
     bool increment = ((int8_t)r.getDirection()) == 1;
 
@@ -438,7 +418,7 @@ void rotate(ESPRotary &r)
   }
   else
   {
-    Serial.println("Encoder changed");
+    ESP_LOGD(TAG, "Encoder changed");
     encoderChanged = true;
   }
 }
@@ -446,7 +426,7 @@ void rotate(ESPRotary &r)
 // on left or right rotation
 void showDirection(ESPRotary &r)
 {
-  Serial.println(r.directionToString(r.getDirection()));    // converts to "LEFT" or "RIGHT"
+  ESP_LOGD(TAG, "Encoder direction: %s", r.directionToString(r.getDirection()).c_str());
   Encoder_state.rotar_direction = (int8_t)r.getDirection(); //  1 if CW; 255 if CCW
 }
 
@@ -461,22 +441,36 @@ void initConfigurePage()
   intervalField.setValue(interval);
   /*if (selectedField == 1)
   {
-    sendCommand("background.pic=1");
+    nextion::sendCommand("background.pic=1");
   }
   else
   {
-    sendCommand("background.pic=0");
+    nextion::sendCommand("background.pic=0");
   }*/
 }
 
-void fieldPressed(void *ptr)
+// Called from loop(), through nextion::processEvents().
+void onDisplayTouch(uint8_t page, uint8_t component, bool pressed)
 {
-  NexNumber *n = (NexNumber *)ptr;
-  Serial.print("previous selection ");
-  Serial.print(selectedField);
-  Serial.print(" new selection : ");
-  Serial.println(n->getObjCid());
-  selectField(selectedField, n->getObjCid());
+  // Same behaviour as the former attachPop(): react on release, configure page only.
+  if (pressed || page != CONFIGURE_PAGE)
+  {
+    return;
+  }
+  switch (component)
+  {
+  case DELAY_FIELD:
+  case COUNTDOWN_FIELD:
+  case DROPSIZE_FIELD:
+  case DROPCOUNT_FIELD:
+  case INTERVAL_FIELD:
+    ESP_LOGD(TAG, "Selection %d -> %d", selectedField, component);
+    selectField(selectedField, component);
+    break;
+
+  default:
+    break;
+  }
 }
 
 //-------------------------------------
@@ -484,14 +478,14 @@ void fieldPressed(void *ptr)
 void goToPurge()
 {
   purgeRequested = true;
-  sendCommand("page 3");
+  nextion::sendCommand("page 3");
 }
 
 void ConfigureStateMethod()
 {
   if (machine.executeOnce)
   {
-    Serial.println("ConfigureStateMethod");
+    ESP_LOGI(TAG, "ConfigureStateMethod");
     startTime = millis();
     lauchButton.attachClick(buttonClick);
     lauchButton.attachLongPressStop(goToPurge);
@@ -502,7 +496,7 @@ void ReadyStateMethod()
 {
   if (machine.executeOnce)
   {
-    Serial.println("ReadyStateMethod");
+    ESP_LOGI(TAG, "ReadyStateMethod");
   }
 }
 
@@ -510,7 +504,7 @@ void LaunchStateMethod()
 {
   if (machine.executeOnce)
   {
-    Serial.println("LaunchStateMethod");
+    ESP_LOGI(TAG, "LaunchStateMethod");
     startTime = millis();
     xTaskNotify(task_handle_countdown, 0, eSetValueWithOverwrite);
   }
@@ -520,7 +514,7 @@ void WaitStateMethod()
 {
   if (machine.executeOnce)
   {
-    Serial.println("WaitStateMethod");
+    ESP_LOGI(TAG, "WaitStateMethod");
   }
 }
 
@@ -531,14 +525,14 @@ void PurgeLongPressReleased()
 
 void PurgePressed()
 {
-  Serial.println("purging");
+  ESP_LOGI(TAG, "purging");
   gpio_set_level(VALVE_OUTPUT, 1);
 }
 
 void PurgeReleased()
 {
   gpio_set_level(VALVE_OUTPUT, 0);
-  Serial.println("StopPurging");
+  ESP_LOGI(TAG, "StopPurging");
 }
 
 void DropOnceOnPurge()
@@ -554,7 +548,7 @@ void PurgeStateMethod()
   {
     purgeRequested = false;
     currentPage = 2;
-    Serial.println("PurgeStateMethod");
+    ESP_LOGI(TAG, "PurgeStateMethod");
     lauchButton.attachLongPressStop(PurgeReleased);
     lauchButton.attachLongPressStart(PurgePressed);
     lauchButton.attachClick(DropOnceOnPurge);
@@ -568,7 +562,7 @@ bool transitionConfigureToReady()
   {
     launchPressed = false;
     saveSettings();
-    sendCommand("page 2");
+    nextion::sendCommand("page 2");
     runningCountDownField.setValue(countDownValue);
     currentPage = 2;
     return true;
@@ -594,7 +588,7 @@ bool transitionReadyToConfigure()
   if (encoderChanged)
   {
     encoderChanged = false;
-    sendCommand("page 1");
+    nextion::sendCommand("page 1");
     initConfigurePage();
     currentPage = 1;
     return true;
@@ -607,7 +601,7 @@ bool transitionInitialToConfigure()
   unsigned long curentTime = millis();
   if (curentTime > startTime + 3000)
   {
-    sendCommand("page 1");
+    nextion::sendCommand("page 1");
     initConfigurePage();
     currentPage = 1;
     return true;
@@ -642,10 +636,10 @@ bool transitionPurgeToConfigure()
 {
   if (encoderChanged)
   {
-    Serial.println("Quitting purge...");
+    ESP_LOGI(TAG, "Quitting purge...");
     purgeRequested = false;
     encoderChanged = false;
-    sendCommand("page 1");
+    nextion::sendCommand("page 1");
     initConfigurePage();
     currentPage = 1;
     return true;
@@ -657,7 +651,7 @@ bool transitionConfigureToPurge()
 {
   if (purgeRequested)
   {
-    Serial.println("Transition configure to purge");
+    ESP_LOGI(TAG, "Transition configure to purge");
     purgeRequested = false;
     encoderChanged = false;
     return true;
@@ -672,7 +666,7 @@ void defineStateMachine()
  
   if(machine.executeOnce){
     startTime = millis();
-    Serial.println("Execute Once: Initial state");
+    ESP_LOGI(TAG, "Execute Once: Initial state");
   } });
 
   State *ConfigureState = machine.addState(&ConfigureStateMethod);
@@ -694,7 +688,6 @@ void defineStateMachine()
 void loadSettings()
 {
 
-  Serial.println("------------------------------");
   bool hasPref = preferences.begin("drop", false);
   if (hasPref)
   {
@@ -706,10 +699,9 @@ void loadSettings()
   }
   else
   {
-    Serial.println("no pref");
+    ESP_LOGI(TAG, "no pref");
   }
   countDownValue = countDownStart;
-  Serial.println("------------------------------");
   preferences.end();
 }
 
@@ -737,19 +729,17 @@ static void process_countdown_queue(void *pvParameters)
       countDownValue--;
       myDFPlayer.play(countDownValue + 1);
       runningCountDownField.setValue(countDownValue);
-      ESP_LOGI("TAG", "current: %lu vs expected:  %u ", dropper.currentCountDownValue, dropper.cameraCountDownTrigger);
-      Serial.print("Current count down value:");
-      Serial.println(countDownValue);
+      ESP_LOGD(TAG, "Countdown: %d", countDownValue);
       if (countDownValue == 1)
       {
-        Serial.println("Camera fire");
+        ESP_LOGI(TAG, "Camera fire");
         xTaskNotify(task_camera_fire, 0, eSetValueWithOverwrite);
       }
     }
 
     if (countDownValue == 0)
     {
-      ESP_LOGI("TAG", "Drop release");
+      ESP_LOGI(TAG, "Drop release");
       xTaskNotify(task_drop_release, 0, eSetValueWithOverwrite);
     }
   }
@@ -760,12 +750,11 @@ static void process_camera_fire_queue(void *pvParameters)
   for (;;)
   {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    Serial.println("Trigger camera");
+    ESP_LOGI(TAG, "Trigger camera (%d ms)", cameraPulseWidth);
     gpio_set_level(CAMERA_OUTPUT, 1);
-    Serial.println(cameraPulseWidth);
     vTaskDelay(cameraPulseWidth / portTICK_PERIOD_MS);
     gpio_set_level(CAMERA_OUTPUT, 0);
-    Serial.println("Release trigger camera");
+    ESP_LOGI(TAG, "Release trigger camera");
   }
 }
 
@@ -777,11 +766,11 @@ static void process_flash_fire_queue(void *pvParameters)
     double delay = 0;
 
     delay = delayFirstDrop;
-    ESP_LOGI("TAG", "Using the flash trigger delay %lf", delay);
+    ESP_LOGI(TAG, "Using the flash trigger delay %lf", delay);
 
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     vTaskDelay((delay) / portTICK_PERIOD_MS);
-    ESP_LOGI("TAG", "fired after %f!", delay);
+    ESP_LOGI(TAG, "fired after %f!", delay);
 
     gpio_set_level(FLASH_OUTPUT, 1);
     vTaskDelay(flashPulseWidth / portTICK_PERIOD_MS);
@@ -795,7 +784,7 @@ static void process_release_drop_queue(void *pvParameters)
   for (;;)
   {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    ESP_LOGI("TAG", "One drop released!");
+    ESP_LOGI(TAG, "One drop released!");
 
     gpio_set_level(VALVE_OUTPUT, 1);
     vTaskDelay(dropSize / portTICK_PERIOD_MS);
@@ -808,7 +797,7 @@ static void process_release_drop_queue(void *pvParameters)
     {
       for (int i = 0; i < dropCount - 1; i++)
       {
-        ESP_LOGI("TAG", "Another drop released!");
+        ESP_LOGI(TAG, "Another drop released!");
         vTaskDelay(interval / portTICK_PERIOD_MS);
         gpio_set_level(VALVE_OUTPUT, 1);
         vTaskDelay(dropSize / portTICK_PERIOD_MS);
