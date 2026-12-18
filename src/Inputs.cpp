@@ -123,7 +123,7 @@ void inputsSetup()
   xTaskCreatePinnedToCore(encoderTask, "encoder", TASK_STACK_SIZE, NULL, 2, &encoderTaskHandle, 0);
 
   launchButton.setup(LAUNCH_BUTTON_PIN, INPUT_PULLUP, true);
-  launchButton.attachClick(buttonClick);
+  // Click and long press actions are set by each state (Controller).
   // With a double click attached, a single click is reported 400 ms after
   // the release (OneButton waits for a possible second click).
   launchButton.attachDoubleClick(sweepToggle);

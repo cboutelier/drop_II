@@ -62,6 +62,16 @@ static void DropOnceOnPurge()
   gpio_set_level(VALVE_OUTPUT, 0);
 }
 
+// Every state sets the three actions of the launch button, so that none is
+// left over from a previous state (NULL: nothing happens). The double click
+// (sweep) stays attached: it only acts on the configure page.
+static void setButtonActions(callbackFunction click, callbackFunction longPressStart, callbackFunction longPressStop)
+{
+  launchButton.attachClick(click);
+  launchButton.attachLongPressStart(longPressStart);
+  launchButton.attachLongPressStop(longPressStop);
+}
+
 //-------------------------------------------------- STATES -----------------------------
 
 static void InitialStateMethod()
@@ -70,6 +80,7 @@ static void InitialStateMethod()
   {
     startTime = millis();
     ESP_LOGI(TAG, "Initial state");
+    setButtonActions(NULL, NULL, NULL);
   }
 }
 
@@ -79,8 +90,7 @@ static void ConfigureStateMethod()
   {
     ESP_LOGI(TAG, "ConfigureStateMethod");
     startTime = millis();
-    launchButton.attachClick(buttonClick);
-    launchButton.attachLongPressStop(goToPurge);
+    setButtonActions(buttonClick, NULL, goToPurge);
   }
 }
 
@@ -89,6 +99,7 @@ static void ReadyStateMethod()
   if (machine.executeOnce)
   {
     ESP_LOGI(TAG, "ReadyStateMethod");
+    setButtonActions(buttonClick, NULL, NULL);
   }
 }
 
@@ -97,6 +108,9 @@ static void LaunchStateMethod()
   if (machine.executeOnce)
   {
     ESP_LOGI(TAG, "LaunchStateMethod");
+    // Presses during the countdown and the wait are ignored, instead of
+    // queueing a new shot.
+    setButtonActions(NULL, NULL, NULL);
     startTime = millis();
     startCountdown();
   }
@@ -119,9 +133,7 @@ static void PurgeStateMethod()
     currentPage = PURGE_PAGE;
     helpText.setText(HELP_PURGE);
     ESP_LOGI(TAG, "PurgeStateMethod");
-    launchButton.attachLongPressStop(PurgeReleased);
-    launchButton.attachLongPressStart(PurgePressed);
-    launchButton.attachClick(DropOnceOnPurge);
+    setButtonActions(DropOnceOnPurge, PurgePressed, PurgeReleased);
   }
 }
 
@@ -167,6 +179,8 @@ static bool transitionPurgeToConfigure()
   if (encoderChanged.exchange(false))
   {
     ESP_LOGI(TAG, "Quitting purge...");
+    // Encoder turned while the valve is held open: it must not stay open.
+    gpio_set_level(VALVE_OUTPUT, 0);
     purgeRequested = false;
     showConfigurePage();
     return true;

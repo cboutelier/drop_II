@@ -12,7 +12,7 @@ extern std::atomic<bool> launchPressed;
 extern std::atomic<bool> encoderChanged;
 extern std::atomic<bool> purgeRequested;
 
-// The state machine attaches its own handlers to it (purge).
+// Each state of the state machine sets its click and long press actions.
 extern OneButton launchButton;
 
 extern TaskHandle_t encoderTaskHandle;
