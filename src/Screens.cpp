@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 
+#include "Presets.h"
 #include "Settings.h"
 #include "Sweep.h"
 
@@ -22,6 +23,15 @@ const char *const HELP_PURGE = "Appui long : vanne ouverte. Appui court : une go
 
 std::atomic<int> currentPage{0};
 std::atomic<int> selectedField{1};
+
+std::atomic<bool> presetsRequested{false};
+std::atomic<bool> presetsClosed{false};
+std::atomic<int> loadedPreset{-1};
+
+static const char *const HELP_PRESETS_LOAD = "Touchez un prereglage pour le charger. T taille, N gouttes, I intervalle, D delai.";
+static const char *const HELP_PRESETS_SAVE = "Touchez un emplacement pour y enregistrer les reglages actuels.";
+// Written and read from loop() only.
+static bool presetsSaveMode = false;
 
 // A field is highlighted by cropping its background from another picture
 // (picc): 0 is the plain dashboard, each field has its "selected" variant.
@@ -104,10 +114,96 @@ void showConfigurePage()
   currentPage = CONFIGURE_PAGE;
 }
 
+static void showPresetsMode()
+{
+  nextion::setText("mode", presetsSaveMode ? "Mode : Enregistrer" : "Mode : Charger");
+  helpText.setText(presetsSaveMode ? HELP_PRESETS_SAVE : HELP_PRESETS_LOAD);
+}
+
+static void showSlot(int slot)
+{
+  char object[4];
+  char text[40];
+  snprintf(object, sizeof(object), "b%d", slot);
+  describePreset(slot, text, sizeof(text));
+  nextion::setText(object, text);
+}
+
+void showPresetsPage()
+{
+  nextion::sendCommand("page 4");
+  currentPage = PRESETS_PAGE;
+  presetsSaveMode = false;
+  for (int slot = 0; slot < PRESET_COUNT; slot++)
+  {
+    showSlot(slot);
+  }
+  showPresetsMode();
+}
+
+static void onPresetsTouch(uint8_t component)
+{
+  if (component == MODE_BUTTON)
+  {
+    presetsSaveMode = !presetsSaveMode;
+    showPresetsMode();
+    return;
+  }
+  if (component == BACK_BUTTON)
+  {
+    presetsClosed = true;
+    return;
+  }
+  int slot = component - FIRST_SLOT_BUTTON;
+  if (slot < 0 || slot >= PRESET_COUNT)
+  {
+    return;
+  }
+  char text[64];
+  if (presetsSaveMode)
+  {
+    savePreset(slot);
+    showSlot(slot);
+    // Back to load mode, so that a second touch does not overwrite another slot.
+    presetsSaveMode = false;
+    nextion::setText("mode", "Mode : Charger");
+    snprintf(text, sizeof(text), "Reglages enregistres dans le prereglage %d.", slot + 1);
+    helpText.setText(text);
+  }
+  else if (loadPreset(slot))
+  {
+    loadedPreset = slot;
+    presetsClosed = true;
+  }
+  else
+  {
+    snprintf(text, sizeof(text), "Le prereglage %d est vide.", slot + 1);
+    helpText.setText(text);
+  }
+}
+
 void onDisplayTouch(uint8_t page, uint8_t component, bool pressed)
 {
-  // React on release, on the configure page only.
-  if (pressed || page != CONFIGURE_PAGE || findField(component) == nullptr)
+  // React on release only.
+  if (pressed)
+  {
+    return;
+  }
+  if (page == PRESETS_PAGE && currentPage == PRESETS_PAGE)
+  {
+    onPresetsTouch(component);
+    return;
+  }
+  if (page != CONFIGURE_PAGE)
+  {
+    return;
+  }
+  if (component == PRESETS_BUTTON)
+  {
+    presetsRequested = true;
+    return;
+  }
+  if (findField(component) == nullptr)
   {
     return;
   }

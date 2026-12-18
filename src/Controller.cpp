@@ -137,6 +137,15 @@ static void PurgeStateMethod()
   }
 }
 
+static void PresetsStateMethod()
+{
+  if (machine.executeOnce)
+  {
+    ESP_LOGI(TAG, "PresetsStateMethod");
+    setButtonActions(NULL, NULL, NULL);
+  }
+}
+
 //-------------------------------------------------- TRANSITIONS -----------------------------
 
 static bool transitionInitialToConfigure()
@@ -172,6 +181,39 @@ static bool transitionConfigureToPurge()
     return true;
   }
   return false;
+}
+
+static bool transitionConfigureToPresets()
+{
+  if (presetsRequested.exchange(false))
+  {
+    sweepStopEditing();
+    presetsClosed = false;
+    loadedPreset = -1;
+    showPresetsPage();
+    encoderChanged = false;
+    return true;
+  }
+  return false;
+}
+
+static bool transitionPresetsToConfigure()
+{
+  // Back button, preset loaded, or encoder turned.
+  bool closed = presetsClosed.exchange(false);
+  if (!closed && !encoderChanged.exchange(false))
+  {
+    return false;
+  }
+  showConfigurePage();
+  int slot = loadedPreset.exchange(-1);
+  if (slot >= 0)
+  {
+    char text[48];
+    snprintf(text, sizeof(text), "Prereglage %d charge.", slot + 1);
+    helpText.setText(text);
+  }
+  return true;
 }
 
 static bool transitionPurgeToConfigure()
@@ -236,11 +278,14 @@ void controllerSetup()
   State *LaunchState = machine.addState(&LaunchStateMethod);
   State *WaitState = machine.addState(&WaitStateMethod);
   State *PurgeState = machine.addState(&PurgeStateMethod);
+  State *PresetsState = machine.addState(&PresetsStateMethod);
 
   InitialState->addTransition(&transitionInitialToConfigure, ConfigureState);
   ConfigureState->addTransition(&transitionConfigureToReady, ReadyState);
   ConfigureState->addTransition(&transitionConfigureToPurge, PurgeState);
+  ConfigureState->addTransition(&transitionConfigureToPresets, PresetsState);
   PurgeState->addTransition(&transitionPurgeToConfigure, ConfigureState);
+  PresetsState->addTransition(&transitionPresetsToConfigure, ConfigureState);
   ReadyState->addTransition(&transitionReadyToConfigure, ConfigureState);
   ReadyState->addTransition(&transitionReadyToLaunch, LaunchState);
   LaunchState->addTransition(&transitionLaunchToWait, WaitState);

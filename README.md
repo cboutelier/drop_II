@@ -67,6 +67,21 @@ gouttes peut avancer d'un pas après chaque tir.
 Avec le double-clic, un simple appui sur le bouton de lancement n'est pris en compte que 400 ms
 après avoir été relâché (le temps de vérifier qu'il n'y a pas de second appui).
 
+**Préréglages** : 8 emplacements gardent chacun la taille, le nombre de gouttes, l'intervalle et le
+délai du flash (pas le décompte).
+
+1. Sur la page de configuration, toucher le bouton « Préréglages ». Chaque emplacement affiche son
+   contenu, par exemple `3 : T30 N2 I120 D456` (T taille, N nombre de gouttes, I intervalle,
+   D délai), ou « vide ».
+2. En mode **Charger** (le mode à l'ouverture), toucher un emplacement charge ses réglages et
+   revient à la configuration.
+3. Toucher le bouton de mode passe en **Enregistrer** : toucher alors un emplacement y écrit les
+   réglages actuels. Le mode repasse ensuite à Charger, pour ne pas écraser un autre emplacement
+   par erreur.
+4. Le bouton Retour, ou tourner l'encodeur, revient à la configuration sans rien changer.
+
+Les préréglages sont conservés en mémoire non volatile (espace `presets` des Preferences).
+
 ### Réglages
 
 | Réglage              | Unité | Minimum | Rôle                                                       |
@@ -123,7 +138,8 @@ build_flags = -DCORE_DEBUG_LEVEL=3
 - `src/Audio.*` : décompte vocal (DFPlayer)
 - `src/Shooting.*` : tâches du décompte et de l'appareil photo, lancement de la séquence
 - `src/Sweep.*` : mode balayage de l'intervalle
-- `src/Controller.*` : machine à états (configuration, prêt, lancement, attente, purge)
+- `src/Presets.*` : stockage des 8 préréglages
+- `src/Controller.*` : machine à états (configuration, prêt, lancement, attente, purge, préréglages)
 - `src/ShotSequencer.*` : séquence vanne/flash précise à la microseconde (`esp_timer`)
 - `src/NextionDisplay.*` : pilote Nextion ; une seule tâche possède la liaison série
 - `HMI/Drop_catcher/Drop_catcher_II.HMI` : projet de l'écran Nextion (Nextion Editor)
@@ -139,14 +155,23 @@ en `.tft`, puis à charger sur l'écran (carte microSD ou liaison série). Le re
 | Page             | Id | Composants (id : nom)                                                             |
 |------------------|----|-----------------------------------------------------------------------------------|
 | démarrage        | 0  |                                                                                   |
-| `configure`      | 1  | 2 : `delay_ms`, 3 : `interval`, 4 : `drops_count`, 5 : `drop_size`, 6 : `countdown` |
+| `configure`      | 1  | 2 : `delay_ms`, 3 : `interval`, 4 : `drops_count`, 5 : `drop_size`, 6 : `countdown`, 7 : `help`, 8 : `presets` |
 | `countdown`      | 2  | 1 : `coundown_v`                                                                  |
 | `purge`          | 3  |                                                                                   |
+| `presets`        | 4  | 1 à 8 : `b0` à `b7`, 9 : `mode`, 10 : `back`, 11 : `help`                         |
 
-Les champs de la page `configure` doivent envoyer leur identifiant au relâchement
-(« Send Component ID » coché sur l'événement Touch Release). Un champ sélectionné est mis en
+Les champs et le bouton `presets` de la page `configure`, ainsi que les boutons de la page
+`presets`, doivent envoyer leur identifiant au relâchement
+(« Send Component ID » coché sur l'événement Touch Release, pas sur Touch Press). Un champ sélectionné est mis en
 évidence par `picc` : image 0 pour le fond normal, 1 à 5 pour les variantes « sélectionné ».
 
-Les pages `configure` et `purge` ont une zone de texte `help` (id 7, deux lignes d'environ
-50 caractères) : le firmware y écrit l'explication du champ sélectionné, ou le mode d'emploi de
-la purge. Les textes sont sans accents, au cas où la police ne les contiendrait pas.
+Les pages `configure` et `presets` ont une zone de texte `help` (deux lignes d'environ
+50 caractères) : le firmware y écrit l'explication du champ sélectionné, ou le mode d'emploi des
+préréglages. Les textes sont sans accents, au cas où la police ne les contiendrait pas. Le
+firmware écrit aussi le mode d'emploi de la purge dans `help`, mais la page `purge` n'a pas
+encore cette zone de texte : il suffira de l'ajouter (même nom, n'importe quel id).
+
+La page `presets` ne contient aucun code de changement de page : le firmware envoie lui-même
+`page 4` et `page 1`, pour savoir quelle page est affichée. Il écrit le texte des boutons `b0` à
+`b7` (jusqu'à 28 caractères, `txt_maxl` d'au moins 30) et `mode` (« Mode : Charger » ou
+« Mode : Enregistrer »).
