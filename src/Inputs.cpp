@@ -8,6 +8,7 @@
 #include "Settings.h"
 #include "ShotSequencer.h"
 #include "Shooting.h"
+#include "Sweep.h"
 
 static const char *TAG = "drop";
 
@@ -53,6 +54,12 @@ static void onEncoderChanged(ESPRotary &r)
   ESP_LOGD(TAG, "Encoder %+d", delta);
   // Counts move one by one, even on a fast turn.
   int step = delta > 0 ? 1 : -1;
+
+  if (sweepEditingStep)
+  {
+    sweepAdjustStep(step);
+    return;
+  }
   switch (selectedField)
   {
   case DELAY_FIELD:
@@ -69,7 +76,7 @@ static void onEncoderChanged(ESPRotary &r)
     adjustSetting(dropCount, step, 1, shot::MAX_DROPS, dropCountField);
     break;
   case INTERVAL_FIELD:
-    adjustSetting(interval, delta, 1, SETTING_MAX, intervalField);
+    adjustSetting(interval, delta, MIN_INTERVAL, SETTING_MAX, intervalField);
     break;
   default:
     break;
@@ -117,5 +124,8 @@ void inputsSetup()
 
   launchButton.setup(LAUNCH_BUTTON_PIN, INPUT_PULLUP, true);
   launchButton.attachClick(buttonClick);
+  // With a double click attached, a single click is reported 400 ms after
+  // the release (OneButton waits for a possible second click).
+  launchButton.attachDoubleClick(sweepToggle);
   xTaskCreatePinnedToCore(launchButtonTask, "launch_button", TASK_STACK_SIZE, NULL, 2, &launchButtonTaskHandle, 1);
 }

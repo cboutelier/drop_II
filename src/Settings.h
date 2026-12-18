@@ -16,6 +16,7 @@ extern std::atomic<int> interval;       // ms between two drops
 // Lower bounds of the settings, and no upper bound (except the drop count,
 // limited by the sequencer).
 const int SETTING_MAX = 99999;
+const int MIN_INTERVAL = 1;
 // Shortest valve opening, in ms: fast valves (injectors) form small drops
 // with openings of a few milliseconds.
 const int MIN_DROP_SIZE = 5;

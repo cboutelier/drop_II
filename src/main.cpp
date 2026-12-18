@@ -7,6 +7,7 @@
 //   Inputs      rotary encoder and launch button tasks
 //   Audio       spoken countdown (DFPlayer)
 //   Shooting    countdown and camera tasks, start of the sequence
+//   Sweep       interval sweep over a series of shots
 //   Controller  state machine
 //   ShotSequencer, NextionDisplay: precise drop/flash sequence, display driver
 //

@@ -52,6 +52,21 @@ le module d'encodeur fournit le sien.
 Là, un appui long ouvre la vanne tant qu'il est maintenu, un appui court lâche une goutte. Tourner
 l'encodeur revient à la configuration.
 
+**Balayage** : pour trouver la hauteur de la collision en une série de tirs, l'intervalle entre les
+gouttes peut avancer d'un pas après chaque tir.
+
+1. Sur la page de configuration, un double-clic sur le bouton de lancement active le balayage.
+2. Tourner l'encodeur règle le pas (de -100 à +100 ms par tir, jamais 0), affiché en bas de
+   l'écran. Toucher un champ rend l'encodeur aux réglages, par exemple pour choisir l'intervalle
+   de départ.
+3. Lancer les tirs comme d'habitude : 5 s après chaque décompte, l'intervalle avance du pas et
+   est enregistré. La console (niveau 3) affiche la nouvelle valeur.
+4. Un nouveau double-clic sur la page de configuration arrête le balayage. Il est aussi arrêté à
+   chaque démarrage.
+
+Avec le double-clic, un simple appui sur le bouton de lancement n'est pris en compte que 400 ms
+après avoir été relâché (le temps de vérifier qu'il n'y a pas de second appui).
+
 ### Réglages
 
 | Réglage              | Unité | Minimum | Rôle                                                       |
@@ -107,6 +122,7 @@ build_flags = -DCORE_DEBUG_LEVEL=3
 - `src/Inputs.*` : tâches de l'encodeur et du bouton de lancement
 - `src/Audio.*` : décompte vocal (DFPlayer)
 - `src/Shooting.*` : tâches du décompte et de l'appareil photo, lancement de la séquence
+- `src/Sweep.*` : mode balayage de l'intervalle
 - `src/Controller.*` : machine à états (configuration, prêt, lancement, attente, purge)
 - `src/ShotSequencer.*` : séquence vanne/flash précise à la microseconde (`esp_timer`)
 - `src/NextionDisplay.*` : pilote Nextion ; une seule tâche possède la liaison série

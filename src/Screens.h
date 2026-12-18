@@ -39,5 +39,9 @@ extern std::atomic<int> selectedField;
 // Loads the configure page with the current settings, selection and help.
 void showConfigurePage();
 
+// Writes the help of the configure page: the sweep when it is on, otherwise
+// the selected field.
+void showHelp();
+
 // Touch handler, called from loop() through nextion::processEvents().
 void onDisplayTouch(uint8_t page, uint8_t component, bool pressed);

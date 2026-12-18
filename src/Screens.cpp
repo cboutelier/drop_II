@@ -3,6 +3,7 @@
 #include <Arduino.h>
 
 #include "Settings.h"
+#include "Sweep.h"
 
 static const char *TAG = "drop";
 
@@ -67,9 +68,22 @@ static void selectField(int previousSelected, int selected)
     snprintf(command, sizeof(command), "%s.picc=%d", next->name, next->selectedPicture);
     nextion::sendCommand(command);
   }
-  helpText.setText(next != nullptr ? next->help : HELP_NO_FIELD);
   ESP_LOGD(TAG, "Selected: %d", selected);
   selectedField = selected;
+  showHelp();
+}
+
+void showHelp()
+{
+  if (sweepActive)
+  {
+    char text[128];
+    sweepDescribe(text, sizeof(text));
+    helpText.setText(text);
+    return;
+  }
+  const Field *field = findField(selectedField);
+  helpText.setText(field != nullptr ? field->help : HELP_NO_FIELD);
 }
 
 static void initConfigurePage()
@@ -98,5 +112,7 @@ void onDisplayTouch(uint8_t page, uint8_t component, bool pressed)
     return;
   }
   ESP_LOGD(TAG, "Selection %d -> %d", selectedField.load(), component);
+  // Touching a field gives the encoder back to the fields.
+  sweepStopEditing();
   selectField(selectedField, component);
 }

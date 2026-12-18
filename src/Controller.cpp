@@ -8,6 +8,7 @@
 #include "Screens.h"
 #include "Settings.h"
 #include "Shooting.h"
+#include "Sweep.h"
 
 static const char *TAG = "drop";
 
@@ -38,6 +39,7 @@ static void goToPurge()
   // Page change queued before the state machine can react, so that the help
   // text set by PurgeStateMethod lands on the purge page.
   nextion::sendCommand("page 3");
+  sweepStopEditing();
   purgeRequested = true;
 }
 
@@ -139,6 +141,7 @@ static bool transitionConfigureToReady()
 {
   if (launchPressed.exchange(false))
   {
+    sweepStopEditing();
     saveSettings();
     nextion::sendCommand("page 2");
     runningCountDownField.setValue(countDownValue);
@@ -200,6 +203,8 @@ static bool transitionWaitToReady()
 {
   if (millis() > startTime + 5000)
   {
+    // 5 s after the countdown: the sequence is over, its settings were read.
+    sweepAfterShot();
     runningCountDownField.setValue(countDownStart);
     countDownValue = countDownStart.load();
     return true;
