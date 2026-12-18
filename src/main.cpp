@@ -160,6 +160,10 @@ void initMainPage();
 
 #define FPSerial Serial1
 DFRobotDFPlayerMini myDFPlayer;
+// Each attempt resets the player and waits up to about 2.2 s for its answer.
+#define DFPLAYER_ATTEMPTS 3
+// Set in setup() before the other tasks start, then only read.
+bool audioAvailable = false;
 
 //-------------------------------------------------- BUSINESS REGION -----------------------------
 Preferences preferences;
@@ -231,22 +235,30 @@ void setup()
   shot::begin(VALVE_OUTPUT, FLASH_OUTPUT);
 
   FPSerial.begin(9600, SERIAL_8N1, /*rx =*/GPIO_NUM_23, /*tx =*/GPIO_NUM_22);
-  ESP_LOGI(TAG, "Initializing DFPlayer (may take 3 to 5 seconds)");
+  ESP_LOGI(TAG, "Initializing DFPlayer");
 
-  if (!myDFPlayer.begin(FPSerial, /*isACK = */ true, /*doReset = */ true))
-  { // Use serial to communicate with mp3.
-    Serial.println(F("Unable to begin:"));
-    Serial.println(F("1.Please recheck the connection!"));
-    Serial.println(F("2.Please insert the SD card!"));
-    while (true)
+  // Retried: when everything powers up together, the player may still be
+  // starting (reading the SD card) at the first attempt.
+  for (int attempt = 1; attempt <= DFPLAYER_ATTEMPTS && !audioAvailable; attempt++)
+  {
+    audioAvailable = myDFPlayer.begin(FPSerial, /*isACK = */ true, /*doReset = */ true);
+    if (!audioAvailable)
     {
-      delay(0); // Code to compatible with ESP8266 watch dog.
+      ESP_LOGW(TAG, "DFPlayer not responding (attempt %d/%d)", attempt, DFPLAYER_ATTEMPTS);
     }
   }
-  ESP_LOGI(TAG, "DFPlayer online");
 
-  myDFPlayer.volume(10); // Set volume value. From 0 to 30
-  myDFPlayer.play(1);
+  if (audioAvailable)
+  {
+    ESP_LOGI(TAG, "DFPlayer online");
+    myDFPlayer.volume(10); // Set volume value. From 0 to 30
+    myDFPlayer.play(1);
+  }
+  else
+  {
+    // Not fatal: shooting works without the spoken countdown.
+    Serial.println(F("DFPlayer unavailable (check its wiring and SD card): no spoken countdown."));
+  }
 
   loadSettings();
 
@@ -734,7 +746,10 @@ static void process_countdown_queue(void *pvParameters)
       vTaskDelay(1000 / portTICK_PERIOD_MS);
 
       int remaining = --countDownValue;
-      myDFPlayer.play(remaining + 1);
+      if (audioAvailable)
+      {
+        myDFPlayer.play(remaining + 1);
+      }
       runningCountDownField.setValue(remaining);
       ESP_LOGD(TAG, "Countdown: %d", remaining);
       if (remaining == 1)
