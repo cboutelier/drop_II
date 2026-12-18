@@ -102,20 +102,26 @@ build_flags = -DCORE_DEBUG_LEVEL=3
 - `src/main.cpp` : machine à états, encodeur, bouton, réglages, décompte et appareil photo
 - `src/ShotSequencer.*` : séquence vanne/flash précise à la microseconde (`esp_timer`)
 - `src/NextionDisplay.*` : pilote Nextion ; une seule tâche possède la liaison série
+- `HMI/Drop_catcher/Drop_catcher_II.HMI` : projet de l'écran Nextion (Nextion Editor)
 - `materials/` : images de l'interface (fonds et variantes « sélectionné ») et police
 - `docs/` : documentation ESP32
 
 ## Projet Nextion (HMI)
 
-Le projet HMI n'est pas encore dans le dépôt. Le code dépend de ces éléments :
+Le projet est `HMI/Drop_catcher/Drop_catcher_II.HMI`, à ouvrir avec Nextion Editor, à compiler
+en `.tft`, puis à charger sur l'écran (carte microSD ou liaison série). Le reste du dossier
+(anciennes versions, ressources) n'est pas versionné. Le code dépend de ces éléments :
 
 | Page             | Id | Composants (id : nom)                                                             |
 |------------------|----|-----------------------------------------------------------------------------------|
 | démarrage        | 0  |                                                                                   |
 | `configure`      | 1  | 2 : `delay_ms`, 3 : `interval`, 4 : `drops_count`, 5 : `drop_size`, 6 : `countdown` |
 | `countdown`      | 2  | 1 : `coundown_v`                                                                  |
-| purge            | 3  |                                                                                   |
+| `purge`          | 3  |                                                                                   |
 
 Les champs de la page `configure` doivent envoyer leur identifiant au relâchement
 (« Send Component ID » coché sur l'événement Touch Release). Un champ sélectionné est mis en
 évidence par `picc` : image 0 pour le fond normal, 1 à 5 pour les variantes « sélectionné ».
+
+Les pages `configure` et `purge` ont aussi un composant `help` (id 7) qui envoie son identifiant :
+le firmware l'ignore.

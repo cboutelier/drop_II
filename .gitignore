@@ -3,3 +3,7 @@
 .vscode/c_cpp_properties.json
 .vscode/launch.json
 .vscode/ipch
+
+# Nextion: only the current HMI project is versioned
+HMI/Drop_catcher/*
+!HMI/Drop_catcher/Drop_catcher_II.HMI
