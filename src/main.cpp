@@ -11,6 +11,7 @@
 //   Presets     8 slots of settings, presets page
 //   Purge       purge page: drop, held opening, drain, prime
 //   Controller  state machine
+//   DisplayUpdate  display .tft upload over WiFi (launch button held at power-up)
 //   ShotSequencer, NextionDisplay: precise drop/flash sequence, display driver
 //
 // Console logs: level set by CORE_DEBUG_LEVEL in platformio.ini (3 = info,
@@ -21,6 +22,7 @@
 #include "Audio.h"
 #include "Config.h"
 #include "Controller.h"
+#include "DisplayUpdate.h"
 #include "Inputs.h"
 #include "NextionDisplay.h"
 #include "Presets.h"
@@ -46,6 +48,11 @@ void setup()
   Serial.begin(9600);
   delay(1000);
   configureGPIO();
+
+  if (displayUpdateRequested())
+  {
+    runDisplayUpdate(); // does not return
+  }
 
   audioSetup();
   loadSettings();

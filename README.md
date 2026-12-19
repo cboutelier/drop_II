@@ -125,6 +125,11 @@ La plateforme est figée sur `espressif32@6.12.0` (cœur Arduino 2.0.17), celle 
 projet a été développé. Les versions plus récentes (cœur Arduino 4.x) cassent l'encodeur, le
 tactile et l'affichage.
 
+Le script `scripts/shorten_includes.py` raccourcit les chemins d'inclusion du framework sur la
+ligne de commande du compilateur : sans lui, la compilation échoue sous Windows
+(« CreateProcess: No such file or directory ») depuis l'ajout du WiFi, la ligne dépassant la
+limite de 32 767 caractères.
+
 ### Logs
 
 Le niveau de détail de la console (9600 bauds) se règle dans `platformio.ini` :
@@ -150,6 +155,7 @@ build_flags = -DCORE_DEBUG_LEVEL=3
 - `src/Sweep.*` : mode balayage de l'intervalle
 - `src/Presets.*` : stockage des 8 préréglages
 - `src/Purge.*` : page de purge (goutte, ouverture maintenue, vidange, amorçage)
+- `src/DisplayUpdate.*` : mise à jour de l'écran par WiFi
 - `src/Controller.*` : machine à états (configuration, prêt, lancement, attente, purge, préréglages)
 - `src/ShotSequencer.*` : séquence vanne/flash précise à la microseconde (`esp_timer`)
 - `src/NextionDisplay.*` : pilote Nextion ; une seule tâche possède la liaison série
@@ -160,7 +166,7 @@ build_flags = -DCORE_DEBUG_LEVEL=3
 ## Projet Nextion (HMI)
 
 Le projet est `HMI/Drop_catcher/Drop_catcher_II.HMI`, à ouvrir avec Nextion Editor, à compiler
-en `.tft`, puis à charger sur l'écran (carte microSD ou liaison série). Le reste du dossier
+en `.tft`, puis à charger sur l'écran (par WiFi, voir ci-dessous, ou carte microSD). Le reste du dossier
 (anciennes versions, ressources) n'est pas versionné. Le code dépend de ces éléments :
 
 | Page             | Id | Composants (id : nom)                                                             |
@@ -186,3 +192,21 @@ La page `presets` ne contient aucun code de changement de page : le firmware env
 `page 4` et `page 1`, pour savoir quelle page est affichée. Il écrit le texte des boutons `b0` à
 `b7` (jusqu'à 28 caractères, `txt_maxl` d'au moins 30) et `mode` (« Mode : Charger » ou
 « Mode : Enregistrer »).
+
+### Mise à jour de l'écran par WiFi
+
+1. Compiler le projet dans Nextion Editor pour obtenir le `.tft`.
+2. Allumer le boîtier **en maintenant le bouton de lancement** : l'écran affiche « MAJ ECRAN » et
+   l'ESP32 crée le réseau WiFi `drop_II` (mot de passe `dropdrop`, modifiable dans
+   `src/DisplayUpdate.cpp`).
+3. Se connecter à ce réseau, ouvrir `http://192.168.4.1/`, choisir le `.tft` et l'envoyer. Le
+   fichier passe directement à l'écran, par blocs de 4096 octets, sans être stocké sur l'ESP32.
+4. À la fin, l'écran redémarre sur le nouveau projet, puis le boîtier redémarre normalement.
+
+Le transfert vers l'écran se fait à 512 000 bauds si l'écran l'accepte (projet compilé avec
+Nextion Editor 0.58 ou plus récent, d'après sa réponse à `connect`), sinon à 115 200 bauds :
+compter environ 2 min ou 8 min pour 5,5 Mo. Ne pas couper l'alimentation pendant le transfert. En
+cas d'échec, l'écran attend un nouveau transfert : couper et remettre l'alimentation en
+maintenant le bouton, puis recommencer ; la carte microSD reste un recours.
+
+Le WiFi n'est actif que dans ce mode, jamais pendant une séance de prise de vue.
